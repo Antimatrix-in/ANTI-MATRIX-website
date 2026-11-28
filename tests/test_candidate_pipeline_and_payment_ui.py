@@ -83,7 +83,7 @@ class CandidatePipelineAndPaymentUITestCase(unittest.TestCase):
         return self.client.get('/logout', follow_redirects=True)
 
     def test_my_applications_removes_payment_pending_and_complete_payment(self):
-        """Candidate 'My Applications' page must NOT show 'Payment Pending' or 'Complete Payment' button."""
+        """Candidate 'My Applications' page must NOT show 'Payment Pending', 'Complete Payment', or recruitment stage."""
         self.login('alice@antimatrix.org', 'AlicePass123!')
         res = self.client.get('/my-applications')
         self.assertEqual(res.status_code, 200)
@@ -92,10 +92,11 @@ class CandidatePipelineAndPaymentUITestCase(unittest.TestCase):
         self.assertNotIn(b'Payment Pending', res.data)
         # Complete Payment button must not appear
         self.assertNotIn(b'Complete Payment', res.data)
+        # Recruitment stage must not appear
+        self.assertNotIn(b'Current Stage', res.data)
         # Useful metadata must remain
         self.assertIn(b'AI Research Intern', res.data)
         self.assertIn(b'1 Month', res.data)
-        self.assertIn(b'Applied', res.data)
         self.assertIn(b'View Dossier', res.data)
 
     def test_application_detail_removes_payment_ui(self):
@@ -107,67 +108,82 @@ class CandidatePipelineAndPaymentUITestCase(unittest.TestCase):
         self.assertNotIn(b'Payment Pending', res.data)
         self.assertNotIn(b'Complete Payment', res.data)
 
-    def test_initial_pipeline_stage_applied(self):
-        """When application is APPLIED, Step 1 is highlighted as CURRENT, Steps 2 and 3 are Upcoming."""
+    def test_candidate_pages_remove_recruitment_pipeline_status(self):
+        """Candidate details page must NOT show Recruitment Pipeline Status, stages, or progress indicators."""
         self.login('alice@antimatrix.org', 'AlicePass123!')
         res = self.client.get(f'/my-applications/{self.alice_app.id}')
         self.assertEqual(res.status_code, 200)
 
         html = res.data.decode('utf-8')
-        self.assertIn('Submitted', html)
-        self.assertIn('Under Review', html)
-        self.assertIn('Shortlisted', html)
-        self.assertIn('Pending Evaluation', html)
-        self.assertIn('Awaiting Decision', html)
+        # Recruitment pipeline status section and messages must be absent
+        self.assertNotIn('Recruitment Pipeline Status', html)
+        self.assertNotIn('Pending Evaluation', html)
+        self.assertNotIn('Awaiting Decision', html)
+        self.assertNotIn('Current Stage', html)
 
-    def test_admin_updates_to_under_review_reflects_dynamically(self):
-        """Admin marks application Under Review -> candidate details page immediately reflects Under Review as CURRENT."""
+        # Core details must remain
+        self.assertIn('Alice Sharma', html)
+        self.assertIn('alice@antimatrix.org', html)
+        self.assertIn('9876543210', html)
+        self.assertIn('IIT Madras', html)
+        self.assertIn('AI Research Intern', html)
+        self.assertIn('Resume / CV', html)
+        self.assertIn('Download', html)
+
+    def test_admin_updates_to_under_review_not_exposed_to_candidate(self):
+        """Admin marks application Under Review -> internal DB updates, but candidate portal does NOT expose stage."""
         # Admin updates stage
         self.login('admin@antimatrix.ai', 'Admin@2026!')
-        res_admin = self.client.post(f'/admin/applications/{self.alice_app.id}/mark-under-review', follow_redirects=True)
+        res_admin = self.client.post(f'/admin/applications/{self.alice_app.id}/stage', data={'stage': 'Under Review'}, follow_redirects=True)
         self.assertEqual(res_admin.status_code, 200)
 
         # Verify database
         app_db = db.session.get(JobApplication, self.alice_app.id)
         db.session.refresh(app_db)
-        self.assertEqual(app_db.stage, 'UNDER_REVIEW')
+        self.assertEqual(app_db.stage, 'Under Review')
 
-        # Alice refreshes application details
+        # Alice refreshes application details -> stage not exposed
         self.logout()
         self.login('alice@antimatrix.org', 'AlicePass123!')
         res_alice = self.client.get(f'/my-applications/{self.alice_app.id}')
         self.assertEqual(res_alice.status_code, 200)
 
         html = res_alice.data.decode('utf-8')
-        self.assertIn('In Evaluation &bull; Current Stage', html)
-        self.assertIn('Awaiting Decision', html)
+        self.assertNotIn('In Evaluation', html)
+        self.assertNotIn('Under Review', html)
+        self.assertNotIn('Current Stage', html)
 
-    def test_admin_updates_to_shortlisted_reflects_dynamically(self):
-        """Admin marks application Shortlisted -> candidate details page immediately reflects Shortlisted as CURRENT."""
+    def test_admin_updates_to_shortlisted_not_exposed_to_candidate(self):
+        """Admin marks application Shortlisted -> internal DB updates, but candidate portal does NOT expose stage."""
         # Admin updates stage via status endpoint
         self.login('admin@antimatrix.ai', 'Admin@2026!')
-        res_admin = self.client.post(f'/admin/applications/{self.alice_app.id}/status', data={'status': 'SHORTLISTED'}, follow_redirects=True)
+        res_admin = self.client.post(f'/admin/applications/{self.alice_app.id}/stage', data={'stage': 'Shortlisted'}, follow_redirects=True)
         self.assertEqual(res_admin.status_code, 200)
 
         # Verify database
         app_db = db.session.get(JobApplication, self.alice_app.id)
         db.session.refresh(app_db)
-        self.assertEqual(app_db.stage, 'SHORTLISTED')
+        self.assertEqual(app_db.stage, 'Shortlisted')
 
-        # Alice refreshes page
+        # Alice refreshes page -> stage not exposed
         self.logout()
         self.login('alice@antimatrix.org', 'AlicePass123!')
         res_alice = self.client.get(f'/my-applications/{self.alice_app.id}')
         self.assertEqual(res_alice.status_code, 200)
 
         html = res_alice.data.decode('utf-8')
-        self.assertIn('Evaluation Completed', html)
-        self.assertIn('Offer Process &bull; Current Stage', html)
+        self.assertNotIn('Shortlisted', html)
+        self.assertNotIn('Offer Process', html)
+        self.assertNotIn('Evaluation Completed', html)
 
-    def test_admin_updates_to_rejected_reflects_dynamically(self):
-        """Admin marks application Rejected -> candidate details page reflects Not Selected."""
+    def test_admin_updates_to_rejected_not_exposed_to_candidate(self):
+        """Admin marks application Rejected -> internal DB updates, but candidate portal does NOT expose stage."""
         self.login('admin@antimatrix.ai', 'Admin@2026!')
-        self.client.post(f'/admin/applications/{self.alice_app.id}/status', data={'status': 'REJECTED'}, follow_redirects=True)
+        self.client.post(f'/admin/applications/{self.alice_app.id}/stage', data={'stage': 'Rejected'}, follow_redirects=True)
+
+        app_db = db.session.get(JobApplication, self.alice_app.id)
+        db.session.refresh(app_db)
+        self.assertEqual(app_db.stage, 'Rejected')
 
         self.logout()
         self.login('alice@antimatrix.org', 'AlicePass123!')
@@ -175,8 +191,9 @@ class CandidatePipelineAndPaymentUITestCase(unittest.TestCase):
         self.assertEqual(res_alice.status_code, 200)
 
         html = res_alice.data.decode('utf-8')
-        self.assertIn('Not Selected', html)
-        self.assertIn('Application Concluded', html)
+        self.assertNotIn('Not Selected', html)
+        self.assertNotIn('Application Concluded', html)
+        self.assertNotIn('Rejected', html)
 
     def test_candidate_cannot_view_another_candidates_application(self):
         """Security: Bob cannot view Alice's application details."""

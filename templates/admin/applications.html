@@ -11,7 +11,7 @@
     <div class="admin-header">
       <div class="admin-header-title">
         <h1>Candidate Applications</h1>
-        <p>Review candidate profiles, evaluate credentials, check Cashfree payment status, and manage recruitment pipeline stages.</p>
+        <p>Review candidate profiles, evaluate credentials, and track application acknowledgment emails.</p>
       </div>
       <div style="display: flex; gap: var(--space-sm); align-items: center; flex-wrap: wrap;">
         {% if total_unfiltered_applications > 0 %}
@@ -54,12 +54,6 @@
         {% if selected_duration %}
           <input type="hidden" name="duration" value="{{ selected_duration }}" />
         {% endif %}
-        {% if selected_status and selected_status != 'all' %}
-          <input type="hidden" name="status" value="{{ selected_status }}" />
-        {% endif %}
-        {% if selected_payment_status and selected_payment_status != 'all' %}
-          <input type="hidden" name="payment_status" value="{{ selected_payment_status }}" />
-        {% endif %}
 
         <input
           type="text"
@@ -93,22 +87,7 @@
             <option value="3_months" {{ 'selected' if selected_duration == '3_months' else '' }}>3 Months</option>
           </select>
 
-          <select name="payment_status" class="admin-select" onchange="this.form.submit();">
-            <option value="all" {{ 'selected' if not selected_payment_status or selected_payment_status == 'all' else '' }}>All Payments</option>
-            <option value="pending" {{ 'selected' if selected_payment_status == 'pending' else '' }}>Pending</option>
-            <option value="paid" {{ 'selected' if selected_payment_status == 'paid' else '' }}>Paid</option>
-            <option value="failed" {{ 'selected' if selected_payment_status == 'failed' else '' }}>Failed</option>
-          </select>
-
-          <select name="status" class="admin-select" onchange="this.form.submit();">
-            <option value="all" {{ 'selected' if selected_status == 'all' else '' }}>All Stages</option>
-            <option value="applied" {{ 'selected' if selected_status in ['applied', 'Applied', 'APPLIED', 'New'] else '' }}>Applied</option>
-            <option value="under_review" {{ 'selected' if selected_status in ['under_review', 'Under Review', 'UNDER_REVIEW', 'Reviewed'] else '' }}>Under Review</option>
-            <option value="shortlisted" {{ 'selected' if selected_status in ['shortlisted', 'Shortlisted', 'SHORTLISTED'] else '' }}>Shortlisted</option>
-            <option value="rejected" {{ 'selected' if selected_status in ['rejected', 'Rejected', 'REJECTED'] else '' }}>Rejected</option>
-          </select>
-
-          {% if (selected_status and selected_status != 'all') or (selected_payment_status and selected_payment_status != 'all') or selected_job_id or selected_duration or search_query %}
+          {% if selected_job_id or selected_duration or search_query %}
             <a href="{{ url_for('admin.applications') }}" class="btn btn-ghost btn-sm" style="font-size: 0.8rem;">Reset</a>
           {% endif %}
         </form>
@@ -125,9 +104,6 @@
               <th>Candidate Name</th>
               <th>Position</th>
               <th>Duration</th>
-              <th>Fee</th>
-              <th>Payment</th>
-              <th>Recruitment Stage</th>
               <th>Acknowledgment Email</th>
               <th>Applied Date</th>
               <th style="text-align: right;">Actions</th>
@@ -163,40 +139,6 @@
                   {% else %}
                     <span style="color: var(--color-text-muted); font-size: 0.8rem;">-</span>
                   {% endif %}
-                </td>
-                <td>
-                  {% if app.latest_payment and app.latest_payment.amount %}
-                    <span style="font-size: 0.85rem; font-weight: 700; color: var(--color-text); font-family: var(--font-mono, monospace);">
-                      ₹{{ "%.2f"|format(app.latest_payment.amount) }}
-                    </span>
-                  {% elif app.application_fee and app.application_fee > 0 %}
-                    <span style="font-size: 0.85rem; font-weight: 700; color: var(--color-text); font-family: var(--font-mono, monospace);">
-                      ₹{{ app.application_fee }}
-                    </span>
-                  {% else %}
-                    <span style="color: var(--color-text-muted); font-size: 0.8rem;">Free</span>
-                  {% endif %}
-                </td>
-                <td>
-                  {% if app.payment_status in ['paid', 'PAID'] %}
-                    <span class="badge-status active" style="background: rgba(16,185,129,0.15); color: #34d399; border: 1px solid rgba(16,185,129,0.3);">Paid</span>
-                  {% elif app.payment_status in ['failed', 'FAILED'] %}
-                    <span class="badge-status" style="background: rgba(239,68,68,0.15); color: #f87171; border: 1px solid rgba(239,68,68,0.3);">Failed</span>
-                  {% else %}
-                    <span class="badge-status" style="background: rgba(245,158,11,0.15); color: #fbbf24; border: 1px solid rgba(245,158,11,0.3);">Pending</span>
-                  {% endif %}
-                </td>
-                <td>
-                  <!-- Interactive Quick Stage Selector -->
-                  <form method="POST" action="{{ url_for('admin.update_application_stage', app_id=app.id) }}" style="display: inline-block;">
-                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}" />
-                    <select name="stage" class="admin-select" onchange="this.form.submit();" style="font-size: 0.775rem; font-weight: 700; padding: 0.25rem 0.6rem; border-radius: 6px; cursor: pointer; {% if app.stage == 'Applied' %}background: #f1f5f9; color: #475569; border-color: #cbd5e1;{% elif app.stage == 'Under Review' %}background: #eff6ff; color: #2563eb; border-color: #93c5fd;{% elif app.stage == 'Shortlisted' %}background: #ecfdf5; color: #059669; border-color: #a7f3d0;{% elif app.stage == 'Rejected' %}background: #fef2f2; color: #dc2626; border-color: #fca5a5;{% endif %}">
-                      <option value="Applied" {{ 'selected' if app.stage == 'Applied' else '' }}>Applied</option>
-                      <option value="Under Review" {{ 'selected' if app.stage == 'Under Review' else '' }}>Under Review</option>
-                      <option value="Shortlisted" {{ 'selected' if app.stage == 'Shortlisted' else '' }}>Shortlisted</option>
-                      <option value="Rejected" {{ 'selected' if app.stage == 'Rejected' else '' }}>Rejected</option>
-                    </select>
-                  </form>
                 </td>
                 <td>
                   {% set email_st = (app.application_success_email_status or 'PENDING').strip().upper() %}

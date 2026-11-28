@@ -15,7 +15,7 @@
           My Applications
         </h1>
         <p style="color: #64748b; font-size: 0.95rem; margin: 0.35rem 0 0 0;">
-          Track your submitted applications, review evaluation stages, and verify payment records.
+          View your submitted applications and uploaded documents.
         </p>
       </div>
 
@@ -58,11 +58,6 @@
                     {{ icon('check', size=11) }} Paid
                   </span>
                 {% endif %}
-
-                <!-- Application Status -->
-                <span class="badge-status {{ app.status_badge_class }}" style="font-size: 0.775rem; font-weight: 700; padding: 3px 8px;">
-                  {{ app.status_display }}
-                </span>
               </div>
             </div>
 
@@ -78,10 +73,6 @@
                 <div>
                   <span style="font-size: 0.725rem; color: #64748b; text-transform: uppercase; font-weight: 600; display: block;">Candidate Email</span>
                   <div style="color: #475569; font-weight: 500;">{{ app.email }}</div>
-                </div>
-                <div>
-                  <span style="font-size: 0.725rem; color: #64748b; text-transform: uppercase; font-weight: 600; display: block;">Current Stage</span>
-                  <div style="font-weight: 600; color: #059669;">{{ app.status_display }}</div>
                 </div>
               </div>
 
