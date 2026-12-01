@@ -450,10 +450,16 @@
 
           <!-- Clean Bottom Inquiry Strip -->
           <div class="cr-bottom-inquiry-strip">
-            Don't see your specific domain or looking for general positions?
-            <a href="mailto:info@antimatrix.com?subject=General Career Application - Anti-Matrix">
-              Send your CV directly to info@antimatrix.com &rarr;
-            </a>
+            <span>Don't see your specific domain or looking for general positions?</span>
+            <span class="cr-inquiry-actions">
+              <a href="mailto:info@antimatrix.co.in?subject=General%20Career%20Application%20-%20Anti-Matrix" class="cr-inquiry-mail-link">
+                {{ icon('mail', size=15) }}
+                <span>Send your CV directly to info@antimatrix.co.in &rarr;</span>
+              </a>
+              <button type="button" class="cr-copy-email-btn" onclick="copyCareersEmail(this)" title="Copy email address" aria-label="Copy info@antimatrix.co.in">
+                Copy email
+              </button>
+            </span>
           </div>
         </section>
 
@@ -660,6 +666,40 @@ function sortJobsList(criteria) {
   cards.forEach(function(card) {
     container.appendChild(card);
   });
+}
+
+function copyCareersEmail(btn) {
+  var email = 'info@antimatrix.co.in';
+  var onSuccess = function() {
+    btn.textContent = 'Copied!';
+    btn.classList.add('copied');
+    setTimeout(function() {
+      btn.textContent = 'Copy email';
+      btn.classList.remove('copied');
+    }, 2000);
+  };
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(email).then(onSuccess).catch(function() {
+      fallbackCopyEmail(email, onSuccess);
+    });
+  } else {
+    fallbackCopyEmail(email, onSuccess);
+  }
+}
+
+function fallbackCopyEmail(text, cb) {
+  var ta = document.createElement('textarea');
+  ta.value = text;
+  ta.setAttribute('readonly', '');
+  ta.style.position = 'fixed';
+  ta.style.opacity = '0';
+  document.body.appendChild(ta);
+  ta.select();
+  try {
+    document.execCommand('copy');
+    if (cb) cb();
+  } catch (e) {}
+  document.body.removeChild(ta);
 }
 </script>
 {% endblock %}
