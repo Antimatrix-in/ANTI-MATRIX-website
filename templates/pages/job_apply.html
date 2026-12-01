@@ -95,6 +95,16 @@
   .dur-card-3m.is-selected{border-color:#2563eb;background:linear-gradient(180deg,#ffffff 0%,#eff6ff 100%);box-shadow:0 0 0 1px #2563eb,0 4px 14px rgba(37,99,235,.08)}
   .dur-card-3m.is-selected .dur-radio-custom{border-color:#2563eb}
   .dur-card-3m.is-selected .dur-radio-dot{background:#2563eb}
+  .ib-toggle-bar{display:flex;align-items:center;justify-content:flex-start}
+  .ib-toggle-btn{display:inline-flex;align-items:center;gap:7px;padding:.45rem .9rem;font-size:.8rem;font-weight:700;color:#059669;background:#ecfdf5;border:1.5px solid #a7f3d0;border-radius:8px;cursor:pointer;box-shadow:0 1px 3px rgba(5,150,105,.08);transition:all .2s ease;line-height:1.2}
+  .ib-toggle-btn:hover{background:#d1fae5;border-color:#10b981;color:#047857;transform:translateY(-1px);box-shadow:0 3px 10px rgba(16,185,129,.16)}
+  .ib-toggle-btn[aria-expanded="true"]{background:linear-gradient(135deg,#059669 0%,#10b981 100%);border-color:#059669;color:#fff;box-shadow:0 3px 10px rgba(5,150,105,.22)}
+  .ib-toggle-btn[aria-expanded="true"] svg{color:#fff!important;stroke:#fff!important}
+  .ib-toggle-chevron{transition:transform .22s ease;flex-shrink:0}
+  .ib-toggle-btn[aria-expanded="true"] .ib-toggle-chevron{transform:rotate(180deg)}
+  .ib-collapsible-panel{display:none;margin-top:1rem;animation:ibFadeSlideIn .22s ease forwards}
+  .ib-collapsible-panel.is-open{display:block}
+  @keyframes ibFadeSlideIn{from{opacity:0;transform:translateY(-6px)}to{opacity:1;transform:translateY(0)}}
   @media(max-width:900px){.agrid{grid-template-columns:1fr}.asb{position:static}.row2,.row3{grid-template-columns:1fr}}
   @media(max-width:600px){.ahc,.fcard{padding:1.25rem}}
 </style>
@@ -148,7 +158,19 @@
         <div>
           <!-- Internship Benefits Section -->
           {% if job.is_internship or benefits_1m or benefits_3m %}
-            <div style="margin-bottom: 1.75rem;">
+            <div style="margin-bottom: 1.25rem;">
+              <div class="ib-toggle-bar">
+                <button type="button" class="ib-toggle-btn" id="internshipBenefitsToggleBtn"
+                  aria-expanded="false" aria-controls="internshipBenefitsPanel"
+                  onclick="toggleInternshipBenefits()">
+                  {{ icon('award', size=14, color='#059669') }}
+                  <span>Internship Benefits</span>
+                  <svg class="ib-toggle-chevron" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <polyline points="6 9 12 15 18 9"></polyline>
+                  </svg>
+                </button>
+              </div>
+              <div id="internshipBenefitsPanel" class="ib-collapsible-panel" aria-hidden="true">
               <div style="margin-bottom: 1rem;">
                 <div style="display: inline-flex; align-items: center; gap: 6px; font-size: 0.75rem; font-weight: 700; color: #059669; text-transform: uppercase; letter-spacing: 0.06em; margin-bottom: 3px;">
                   {{ icon('award', size=13, color='#059669') }} Program Offerings
@@ -249,6 +271,7 @@
                   .ib-grid-resp { grid-template-columns: 1fr !important; gap: 1.25rem !important; }
                 }
               </style>
+              </div>
             </div>
           {% endif %}
 
@@ -406,6 +429,14 @@
 
 {% block scripts %}
 <script>
+function toggleInternshipBenefits() {
+  var btn = document.getElementById('internshipBenefitsToggleBtn');
+  var panel = document.getElementById('internshipBenefitsPanel');
+  if (!btn || !panel) return;
+  var isOpen = panel.classList.toggle('is-open');
+  btn.setAttribute('aria-expanded', isOpen ? 'true' : 'false');
+  panel.setAttribute('aria-hidden', isOpen ? 'false' : 'true');
+}
 function handleFileSelected(inp, did, eid, exts) {
   var f = inp.files[0]; var d = document.getElementById(did); var e = document.getElementById(eid);
   if (e) e.style.display = 'none';
