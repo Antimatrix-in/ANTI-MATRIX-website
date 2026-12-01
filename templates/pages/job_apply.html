@@ -110,7 +110,7 @@
 </style>
 
 <section class="apply-hero">
-  <div class="container" style="max-width:1200px;">
+  <div class="container" style="max-width:100%;width:100%;padding:0 var(--space-xl);">
     <nav class="apply-bc" aria-label="Breadcrumb">
       <a href="{{ url_for('main.careers') }}">{{ icon('arrow-left',size=13) }} Careers</a>
       <span style="color:#cbd5e1">/</span><span>{{ job.department }}</span>
@@ -150,7 +150,7 @@
 </section>
 
 <section class="apply-body">
-  <div class="container" style="max-width:1200px;">
+  <div class="container" style="max-width:100%;width:100%;padding:0 var(--space-xl);">
     <form method="POST" action="{{ url_for('main.apply_job', job_id=job.id) }}" enctype="multipart/form-data" id="job-application-form" novalidate>
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}" />
       <div class="agrid">

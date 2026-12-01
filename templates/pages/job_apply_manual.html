@@ -4,9 +4,37 @@
 {% block title %}Apply for {{ job.title }} | Anti-Matrix Careers{% endblock %}
 
 {% block content %}
+<style>
+  .apply-manual-container {
+    max-width: 100% !important;
+    width: 100% !important;
+    margin: 0 auto;
+    padding: 0 var(--space-xl) !important;
+  }
+  .apply-form-row2 {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 1.25rem;
+    margin-bottom: 1.25rem;
+  }
+  @media (max-width: 768px) {
+    .apply-manual-container {
+      padding: 0 var(--space-md) !important;
+    }
+    .apply-form-row2 {
+      grid-template-columns: 1fr;
+      gap: 1rem;
+    }
+  }
+  @media (max-width: 600px) {
+    .apply-manual-container {
+      padding: 0 0.85rem !important;
+    }
+  }
+</style>
 <section
-  style="padding-top: calc(var(--nav-height, 80px) + 2.5rem); min-height: 88vh; padding-bottom: 5rem; background: #f8fafc;">
-  <div class="container apply-manual-container" style="max-width: 1040px; margin: 0 auto; padding: 0 var(--space-lg);">
+  style="padding-top: calc(var(--nav-height, 72px) + 1.5rem); min-height: 88vh; padding-bottom: 4rem; background: #f8fafc;">
+  <div class="container apply-manual-container">
 
     <!-- Breadcrumb -->
     <nav aria-label="Breadcrumb"
@@ -534,54 +562,72 @@
         enctype="multipart/form-data" novalidate>
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}" />
 
-        <!-- FIELD 1: FULL NAME -->
-        <div style="margin-bottom: 1.25rem;">
-          <label for="full_name"
-            style="display: block; font-size: 0.85rem; font-weight: 700; color: #1e293b; margin-bottom: 6px;">
-            Full Name <span style="color: #ef4444;">*</span>
-          </label>
-          <input type="text" id="full_name" name="full_name" required autocomplete="name" placeholder="e.g. Raghavan R"
-            value="{{ form_data.get('full_name', '') }}"
-            style="width: 100%; padding: 0.75rem 0.95rem; font-size: 0.925rem; border: 1.5px solid #cbd5e1; border-radius: 8px; outline: none; transition: border-color 0.15s, box-shadow 0.15s; box-sizing: border-box;"
-            onfocus="this.style.borderColor='#059669'; this.style.boxShadow='0 0 0 3px rgba(5,150,105,0.1)';"
-            onblur="this.style.borderColor='#cbd5e1'; this.style.boxShadow='none';" />
-        </div>
-
-        <!-- FIELD 2: EMAIL ADDRESS -->
-        <div style="margin-bottom: 1.25rem;">
-          <label for="email"
-            style="display: block; font-size: 0.85rem; font-weight: 700; color: #1e293b; margin-bottom: 6px;">
-            Email Address <span style="color: #ef4444;">*</span>
-          </label>
-          <input type="email" id="email" name="email" required autocomplete="email"
-            placeholder="e.g. raghavan@example.com" value="{{ form_data.get('email', '') }}"
-            style="width: 100%; padding: 0.75rem 0.95rem; font-size: 0.925rem; border: 1.5px solid #cbd5e1; border-radius: 8px; outline: none; transition: border-color 0.15s, box-shadow 0.15s; box-sizing: border-box;"
-            onfocus="this.style.borderColor='#059669'; this.style.boxShadow='0 0 0 3px rgba(5,150,105,0.1)';"
-            onblur="this.style.borderColor='#cbd5e1'; this.style.boxShadow='none';" />
-        </div>
-
-        <!-- FIELD 3: PHONE NUMBER -->
-        <div style="margin-bottom: 1.5rem;">
-          <label for="phone"
-            style="display: block; font-size: 0.85rem; font-weight: 700; color: #1e293b; margin-bottom: 6px;">
-            Phone Number <span style="color: #ef4444;">*</span>
-          </label>
-          <div
-            style="display: flex; align-items: center; border: 1.5px solid #cbd5e1; border-radius: 8px; background: #fff; overflow: hidden; transition: border-color 0.15s, box-shadow 0.15s;"
-            id="phone-container">
-            <span
-              style="padding: 0 0.75rem; color: #64748b; font-weight: 600; font-size: 0.9rem; background: #f8fafc; border-right: 1px solid #e2e8f0; height: 100%; display: flex; align-items: center; align-self: stretch;">
-              +91
-            </span>
-            <input type="tel" id="phone" name="phone" required autocomplete="tel" maxlength="15"
-              placeholder="10-digit mobile number" value="{{ form_data.get('phone', '') }}"
-              style="width: 100%; padding: 0.75rem 0.95rem; font-size: 0.925rem; border: none; outline: none; box-sizing: border-box;"
-              onfocus="document.getElementById('phone-container').style.borderColor='#059669'; document.getElementById('phone-container').style.boxShadow='0 0 0 3px rgba(5,150,105,0.1)';"
-              onblur="document.getElementById('phone-container').style.borderColor='#cbd5e1'; document.getElementById('phone-container').style.boxShadow='none';" />
+        <!-- ROW 1: FULL NAME & EMAIL ADDRESS -->
+        <div class="apply-form-row2">
+          <div>
+            <label for="full_name"
+              style="display: block; font-size: 0.85rem; font-weight: 700; color: #1e293b; margin-bottom: 6px;">
+              Full Name <span style="color: #ef4444;">*</span>
+            </label>
+            <input type="text" id="full_name" name="full_name" required autocomplete="name" placeholder="e.g. Raghavan R"
+              value="{{ form_data.get('full_name', '') }}"
+              style="width: 100%; padding: 0.75rem 0.95rem; font-size: 0.925rem; border: 1.5px solid #cbd5e1; border-radius: 8px; outline: none; transition: border-color 0.15s, box-shadow 0.15s; box-sizing: border-box;"
+              onfocus="this.style.borderColor='#059669'; this.style.boxShadow='0 0 0 3px rgba(5,150,105,0.1)';"
+              onblur="this.style.borderColor='#cbd5e1'; this.style.boxShadow='none';" />
           </div>
-          <span style="font-size: 0.75rem; color: #64748b; margin-top: 4px; display: block;">
-            Standard 10-digit Indian mobile number
-          </span>
+
+          <div>
+            <label for="email"
+              style="display: block; font-size: 0.85rem; font-weight: 700; color: #1e293b; margin-bottom: 6px;">
+              Email Address <span style="color: #ef4444;">*</span>
+            </label>
+            <input type="email" id="email" name="email" required autocomplete="email"
+              placeholder="e.g. raghavan@example.com" value="{{ form_data.get('email', '') }}"
+              style="width: 100%; padding: 0.75rem 0.95rem; font-size: 0.925rem; border: 1.5px solid #cbd5e1; border-radius: 8px; outline: none; transition: border-color 0.15s, box-shadow 0.15s; box-sizing: border-box;"
+              onfocus="this.style.borderColor='#059669'; this.style.boxShadow='0 0 0 3px rgba(5,150,105,0.1)';"
+              onblur="this.style.borderColor='#cbd5e1'; this.style.boxShadow='none';" />
+          </div>
+        </div>
+
+        <!-- ROW 2: PHONE NUMBER & COLLEGE -->
+        <div class="apply-form-row2">
+          <div>
+            <label for="phone"
+              style="display: block; font-size: 0.85rem; font-weight: 700; color: #1e293b; margin-bottom: 6px;">
+              Phone Number <span style="color: #ef4444;">*</span>
+            </label>
+            <div
+              style="display: flex; align-items: center; border: 1.5px solid #cbd5e1; border-radius: 8px; background: #fff; overflow: hidden; transition: border-color 0.15s, box-shadow 0.15s;"
+              id="phone-container">
+              <span
+                style="padding: 0 0.75rem; color: #64748b; font-weight: 600; font-size: 0.9rem; background: #f8fafc; border-right: 1px solid #e2e8f0; height: 100%; display: flex; align-items: center; align-self: stretch;">
+                +91
+              </span>
+              <input type="tel" id="phone" name="phone" required autocomplete="tel" maxlength="15"
+                placeholder="10-digit mobile number" value="{{ form_data.get('phone', '') }}"
+                style="width: 100%; padding: 0.75rem 0.95rem; font-size: 0.925rem; border: none; outline: none; box-sizing: border-box;"
+                onfocus="document.getElementById('phone-container').style.borderColor='#059669'; document.getElementById('phone-container').style.boxShadow='0 0 0 3px rgba(5,150,105,0.1)';"
+                onblur="document.getElementById('phone-container').style.borderColor='#cbd5e1'; document.getElementById('phone-container').style.boxShadow='none';" />
+            </div>
+            <span style="font-size: 0.75rem; color: #64748b; margin-top: 4px; display: block;">
+              Standard 10-digit Indian mobile number
+            </span>
+          </div>
+
+          <div>
+            <label for="college"
+              style="display: block; font-size: 0.85rem; font-weight: 700; color: #1e293b; margin-bottom: 6px;">
+              College / University <span style="color: #ef4444;">*</span>
+            </label>
+            <input type="text" id="college" name="college" required placeholder="e.g. Velammal Knowledge Park"
+              value="{{ form_data.get('college', '') }}"
+              style="width: 100%; padding: 0.75rem 0.95rem; font-size: 0.925rem; border: 1.5px solid #cbd5e1; border-radius: 8px; outline: none; transition: border-color 0.15s, box-shadow 0.15s; box-sizing: border-box;"
+              onfocus="this.style.borderColor='#059669'; this.style.boxShadow='0 0 0 3px rgba(5,150,105,0.1)';"
+              onblur="this.style.borderColor='#cbd5e1'; this.style.boxShadow='none';" />
+            <span style="font-size: 0.75rem; color: #64748b; margin-top: 4px; display: block;">
+              Type your full college or university name
+            </span>
+          </div>
         </div>
 
         <!-- FIELD 4: INTERNSHIP DURATION -->
@@ -629,22 +675,6 @@
             </label>
 
           </div>
-        </div>
-
-        <!-- FIELD 5: COLLEGE -->
-        <div style="margin-bottom: 2rem;">
-          <label for="college"
-            style="display: block; font-size: 0.85rem; font-weight: 700; color: #1e293b; margin-bottom: 6px;">
-            College / University <span style="color: #ef4444;">*</span>
-          </label>
-          <input type="text" id="college" name="college" required placeholder="e.g. Velammal Knowledge Park"
-            value="{{ form_data.get('college', '') }}"
-            style="width: 100%; padding: 0.75rem 0.95rem; font-size: 0.925rem; border: 1.5px solid #cbd5e1; border-radius: 8px; outline: none; transition: border-color 0.15s, box-shadow 0.15s; box-sizing: border-box;"
-            onfocus="this.style.borderColor='#059669'; this.style.boxShadow='0 0 0 3px rgba(5,150,105,0.1)';"
-            onblur="this.style.borderColor='#cbd5e1'; this.style.boxShadow='none';" />
-          <span style="font-size: 0.75rem; color: #64748b; margin-top: 4px; display: block;">
-            Type your full college or university name
-          </span>
         </div>
 
         <!-- FIELD 6: RESUME -->
