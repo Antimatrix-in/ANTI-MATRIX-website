@@ -195,37 +195,6 @@
                 </div>
               </div>
 
-              <!-- Filter Group: Program Duration -->
-              <div class="cr-filter-group">
-                <div class="cr-group-heading">Program Duration</div>
-                <div class="cr-checkbox-list">
-                  <label class="cr-checkbox-item">
-                    <span class="cr-checkbox-label">
-                      <input
-                        type="checkbox"
-                        class="cr-checkbox-input filter-duration-checkbox"
-                        value="1_month"
-                        onchange="applyJobFilters()"
-                      />
-                      <span>1 Month Track</span>
-                    </span>
-                    <span class="cr-checkbox-count">{{ jobs|length }}</span>
-                  </label>
-                  <label class="cr-checkbox-item">
-                    <span class="cr-checkbox-label">
-                      <input
-                        type="checkbox"
-                        class="cr-checkbox-input filter-duration-checkbox"
-                        value="3_months"
-                        onchange="applyJobFilters()"
-                      />
-                      <span>3 Months Track</span>
-                    </span>
-                    <span class="cr-checkbox-count">{{ jobs|length }}</span>
-                  </label>
-                </div>
-              </div>
-
               <!-- Filter Group: Work Arrangement -->
               <div class="cr-filter-group">
                 <div class="cr-group-heading">Work Arrangement</div>
@@ -535,10 +504,6 @@ function applyJobFilters() {
     selectedDepts.push(cb.value.toLowerCase());
   });
 
-  // Selected duration checkboxes
-  var durCheckboxes = document.querySelectorAll('.filter-duration-checkbox:checked');
-  var hasDurationFilter = durCheckboxes.length > 0;
-
   // Selected work arrangement (location) checkboxes
   var locCheckboxes = document.querySelectorAll('.filter-location-checkbox:checked');
   var hasLocFilter = locCheckboxes.length > 0;
@@ -552,7 +517,6 @@ function applyJobFilters() {
     var code = card.getAttribute('data-code') || '';
     var skills = card.getAttribute('data-skills') || '';
     var location = card.getAttribute('data-location') || '';
-    var isInternship = card.getAttribute('data-is-internship') === 'true';
 
     // Search query match
     var matchesSearch = true;
@@ -572,19 +536,13 @@ function applyJobFilters() {
       matchesDept = selectedDepts.indexOf(dept) !== -1;
     }
 
-    // Duration match (Internship roles support 1 & 3 Months)
-    var matchesDuration = true;
-    if (hasDurationFilter) {
-      matchesDuration = isInternship;
-    }
-
     // Work arrangement match
     var matchesLoc = true;
     if (hasLocFilter) {
       matchesLoc = location.indexOf('remote') !== -1;
     }
 
-    if (matchesSearch && matchesDept && matchesDuration && matchesLoc) {
+    if (matchesSearch && matchesDept && matchesLoc) {
       card.style.display = 'block';
       visibleCount++;
     } else {
@@ -601,7 +559,7 @@ function applyJobFilters() {
   // Mobile active filters badge
   var activeBadge = document.getElementById('mobileActiveFiltersCount');
   if (activeBadge) {
-    var activeTotal = selectedDepts.length + (hasDurationFilter ? durCheckboxes.length : 0);
+    var activeTotal = selectedDepts.length;
     if (activeTotal > 0) {
       activeBadge.textContent = activeTotal;
       activeBadge.style.display = 'inline-flex';
