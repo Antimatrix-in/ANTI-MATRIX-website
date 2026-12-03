@@ -27,16 +27,23 @@ document.addEventListener('DOMContentLoaded', () => {
     const toggleMenu = (forceState) => {
       const isOpen = typeof forceState === 'boolean' ? forceState : !mobileNav.classList.contains('open');
       if (isOpen) {
+        // Close profile dropdown if open so menus never overlap on mobile
+        const profilePanel = document.getElementById('profile-dropdown-panel');
+        const profileBtn = document.getElementById('profile-dropdown-btn');
+        if (profilePanel && profilePanel.style.display === 'block') {
+          profilePanel.style.display = 'none';
+          if (profileBtn) profileBtn.setAttribute('aria-expanded', 'false');
+        }
         mobileNav.classList.add('open');
         toggleBtn.setAttribute('aria-expanded', 'true');
         mobileNav.setAttribute('aria-hidden', 'false');
         if (iconMenu) iconMenu.style.display = 'none';
-        if (iconClose) iconClose.style.display = 'inline-block';
+        if (iconClose) iconClose.style.display = 'inline-flex';
       } else {
         mobileNav.classList.remove('open');
         toggleBtn.setAttribute('aria-expanded', 'false');
         mobileNav.setAttribute('aria-hidden', 'true');
-        if (iconMenu) iconMenu.style.display = 'inline-block';
+        if (iconMenu) iconMenu.style.display = 'inline-flex';
         if (iconClose) iconClose.style.display = 'none';
       }
     };

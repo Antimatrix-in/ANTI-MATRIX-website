@@ -4,7 +4,7 @@
 <nav id="main-navbar" class="navbar" role="navigation" aria-label="Main navigation">
   <div class="container">
     {# Brand Logo #}
-    {{ render_logo(light=true, size='md', to=url_for('main.home')) }}
+    {{ render_logo(light=true, size='md', to=url_for('main.home'), class='navbar-brand-logo') }}
 
     {# Desktop navigation links #}
     <ul class="nav-links" role="list">
@@ -46,123 +46,118 @@
       </li>
     </ul>
 
-    {# Desktop actions #}
-    <div class="nav-actions">
-      {% if current_user.is_authenticated %}
-      <div style="position: relative;" id="profile-dropdown-wrapper">
+    {# Right Controls Group (Desktop actions + Mobile toggle grouped cleanly) #}
+    <div class="nav-right-group">
+      <div class="nav-actions {{ 'nav-actions--guest' if not current_user.is_authenticated else '' }}">
+        {% if current_user.is_authenticated %}
+        <div class="nav-profile-wrapper" id="profile-dropdown-wrapper">
 
-        {# Clean Minimalist Profile Trigger (Pure Circular Avatar, No White Pill, No Standalone Chevron) #}
-        <button id="profile-dropdown-btn" onclick="toggleProfileDropdown()"
-          style="display: inline-flex; align-items: center; justify-content: center; background: transparent; border: none; padding: 0; cursor: pointer; border-radius: 50%; transition: transform 0.2s cubic-bezier(0.16, 1, 0.3, 1), box-shadow 0.2s ease; outline: none;"
-          onmouseover="this.style.transform='scale(1.08)';"
-          onmouseout="this.style.transform='scale(1)';"
-          aria-haspopup="true"
-          aria-expanded="false" aria-label="User Profile menu">
-          {# Avatar Image or Minimalist Initial #}
-          {% if current_user.profile_picture %}
-          <img src="{{ current_user.profile_picture }}" alt="{{ current_user.name }}"
-            style="width: 36px; height: 36px; border-radius: 50%; object-fit: cover; border: 2px solid rgba(166, 253, 58, 0.75); box-shadow: 0 0 12px rgba(16, 185, 129, 0.35); display: block;" />
-          {% else %}
-          <span
-            style="width: 36px; height: 36px; border-radius: 50%; background: linear-gradient(135deg, #059669 0%, #10b981 100%); border: 2px solid rgba(166, 253, 58, 0.75); display: flex; align-items: center; justify-content: center; color: #ffffff; font-weight: 700; font-size: 0.9rem; box-shadow: 0 0 12px rgba(16, 185, 129, 0.35);">
-            {{ current_user.name[0].upper() }}
-          </span>
-          {% endif %}
-        </button>
-
-        {# Professional Executive Profile Dropdown Panel #}
-        <div id="profile-dropdown-panel"
-          style="display: none; position: absolute; top: calc(100% + 10px); right: 0; min-width: 220px; background: #ffffff; border: 1px solid #e2e8f0; border-radius: 12px; box-shadow: 0 10px 25px -5px rgba(15, 23, 42, 0.15), 0 8px 10px -6px rgba(15, 23, 42, 0.08); z-index: 9999; overflow: hidden;"
-          role="menu">
-          {# User Header #}
-          <div style="padding: 0.75rem 1rem; border-bottom: 1px solid #f1f5f9; background: #f8fafc;">
-            <div style="font-weight: 600; font-size: 0.85rem; color: #0f172a; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">{{ current_user.name }}</div>
-            <div style="font-size: 0.75rem; color: #64748b; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">{{ current_user.email }}</div>
-          </div>
-          {# Dropdown Navigation Links #}
-          <div style="padding: 0.35rem 0;">
-            {# 1. My Profile #}
-            <a href="{{ url_for('main.profile') }}" role="menuitem"
-              style="display: flex; align-items: center; gap: 10px; padding: 0.65rem 1.1rem; font-size: 0.875rem; font-weight: 500; color: #0f172a; text-decoration: none; transition: background 0.15s;"
-              onmouseover="this.style.background='#f8fafc'; this.style.color='#059669';"
-              onmouseout="this.style.background='transparent'; this.style.color='#0f172a';">
-              {{ icon('user', size=15, color='#059669') }}
-              <span>My Profile</span>
-            </a>
-
-            {# 2. My Applications (hidden for admin) #}
-            {% if current_user.role != 'admin' %}
-            <a href="{{ url_for('main.my_applications') }}" role="menuitem"
-              style="display: flex; align-items: center; gap: 10px; padding: 0.65rem 1.1rem; font-size: 0.875rem; font-weight: 500; color: #0f172a; text-decoration: none; transition: background 0.15s;"
-              onmouseover="this.style.background='#f8fafc'; this.style.color='#059669';"
-              onmouseout="this.style.background='transparent'; this.style.color='#0f172a';">
-              {{ icon('briefcase', size=15, color='#64748b') }}
-              <span>My Applications</span>
-            </a>
+          {# Clean Minimalist Profile Trigger (Pure Circular Avatar, No White Pill, No Standalone Chevron) #}
+          <button id="profile-dropdown-btn" class="nav-profile-btn" onclick="toggleProfileDropdown()"
+            aria-haspopup="true" aria-expanded="false" aria-label="User Profile menu">
+            {# Avatar Image or Minimalist Initial #}
+            {% if current_user.profile_picture %}
+            <img src="{{ current_user.profile_picture }}" alt="{{ current_user.name }}"
+              class="nav-profile-avatar nav-profile-avatar--img" />
+            {% else %}
+            <span class="nav-profile-avatar nav-profile-avatar--initial">
+              {{ current_user.name[0].upper() }}
+            </span>
             {% endif %}
+          </button>
 
-            {# Admin Navigation Links #}
-            {% if current_user.role == 'admin' %}
-            <div style="height: 1px; background: #e2e8f0; margin: 0.35rem 0;"></div>
+          {# Professional Executive Profile Dropdown Panel #}
+          <div id="profile-dropdown-panel" class="nav-profile-dropdown" role="menu">
+            {# User Header #}
+            <div style="padding: 0.75rem 1rem; border-bottom: 1px solid #f1f5f9; background: #f8fafc;">
+              <div style="font-weight: 600; font-size: 0.85rem; color: #0f172a; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">{{ current_user.name }}</div>
+              <div style="font-size: 0.75rem; color: #64748b; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">{{ current_user.email }}</div>
+            </div>
+            {# Dropdown Navigation Links #}
+            <div style="padding: 0.35rem 0;">
+              {# 1. My Profile #}
+              <a href="{{ url_for('main.profile') }}" role="menuitem"
+                style="display: flex; align-items: center; gap: 10px; padding: 0.65rem 1.1rem; font-size: 0.875rem; font-weight: 500; color: #0f172a; text-decoration: none; transition: background 0.15s;"
+                onmouseover="this.style.background='#f8fafc'; this.style.color='#059669';"
+                onmouseout="this.style.background='transparent'; this.style.color='#0f172a';">
+                {{ icon('user', size=15, color='#059669') }}
+                <span>My Profile</span>
+              </a>
 
-            <a href="{{ url_for('admin.dashboard') }}" role="menuitem"
-              style="display: flex; align-items: center; gap: 10px; padding: 0.65rem 1.1rem; font-size: 0.875rem; font-weight: 500; color: #059669; text-decoration: none; transition: background 0.15s;"
-              onmouseover="this.style.background='#f8fafc';" onmouseout="this.style.background='transparent';">
-              {{ icon('shield', size=15, color='#059669') }}
-              <span>Admin Dashboard</span>
-            </a>
-            <a href="{{ url_for('admin.jobs') }}" role="menuitem"
-              style="display: flex; align-items: center; gap: 10px; padding: 0.65rem 1.1rem; font-size: 0.875rem; font-weight: 500; color: #0f172a; text-decoration: none; transition: background 0.15s;"
-              onmouseover="this.style.background='#f8fafc'; this.style.color='#059669';"
-              onmouseout="this.style.background='transparent'; this.style.color='#0f172a';">
-              {{ icon('briefcase', size=15, color='#64748b') }}
-              <span>Job Postings</span>
-            </a>
-            <a href="{{ url_for('admin.applications') }}" role="menuitem"
-              style="display: flex; align-items: center; gap: 10px; padding: 0.65rem 1.1rem; font-size: 0.875rem; font-weight: 500; color: #0f172a; text-decoration: none; transition: background 0.15s;"
-              onmouseover="this.style.background='#f8fafc'; this.style.color='#059669';"
-              onmouseout="this.style.background='transparent'; this.style.color='#0f172a';">
-              {{ icon('users', size=15, color='#64748b') }}
-              <span>Candidate Applications</span>
-            </a>
-            <a href="{{ url_for('admin.templates') }}" role="menuitem"
-              style="display: flex; align-items: center; gap: 10px; padding: 0.65rem 1.1rem; font-size: 0.875rem; font-weight: 500; color: #0f172a; text-decoration: none; transition: background 0.15s;"
-              onmouseover="this.style.background='#f8fafc'; this.style.color='#059669';"
-              onmouseout="this.style.background='transparent'; this.style.color='#0f172a';">
-              {{ icon('file-text', size=15, color='#64748b') }}
-              <span>Templates</span>
-            </a>
-            <a href="{{ url_for('admin.money_management') }}" role="menuitem"
-              style="display: flex; align-items: center; gap: 10px; padding: 0.65rem 1.1rem; font-size: 0.875rem; font-weight: 500; color: #059669; text-decoration: none; transition: background 0.15s;"
-              onmouseover="this.style.background='#f8fafc';" onmouseout="this.style.background='transparent';">
-              {{ icon('wallet', size=15, color='#059669') }}
-              <span>Money Management</span>
-            </a>
-            {% endif %}
+              {# 2. My Applications (hidden for admin) #}
+              {% if current_user.role != 'admin' %}
+              <a href="{{ url_for('main.my_applications') }}" role="menuitem"
+                style="display: flex; align-items: center; gap: 10px; padding: 0.65rem 1.1rem; font-size: 0.875rem; font-weight: 500; color: #0f172a; text-decoration: none; transition: background 0.15s;"
+                onmouseover="this.style.background='#f8fafc'; this.style.color='#059669';"
+                onmouseout="this.style.background='transparent'; this.style.color='#0f172a';">
+                {{ icon('briefcase', size=15, color='#64748b') }}
+                <span>My Applications</span>
+              </a>
+              {% endif %}
 
-            <div style="height: 1px; background: #e2e8f0; margin: 0.35rem 0;"></div>
+              {# Admin Navigation Links #}
+              {% if current_user.role == 'admin' %}
+              <div style="height: 1px; background: #e2e8f0; margin: 0.35rem 0;"></div>
 
-            {# 3. Log Out #}
-            <a href="{{ url_for('auth.logout') }}" role="menuitem"
-              style="display: flex; align-items: center; gap: 10px; padding: 0.65rem 1.1rem; font-size: 0.875rem; font-weight: 500; color: #dc2626; text-decoration: none; transition: background 0.15s;"
-              onmouseover="this.style.background='#fef2f2';" onmouseout="this.style.background='transparent';">
-              {{ icon('log-out', size=15, color='#dc2626') }}
-              <span>Log Out</span>
-            </a>
+              <a href="{{ url_for('admin.dashboard') }}" role="menuitem"
+                style="display: flex; align-items: center; gap: 10px; padding: 0.65rem 1.1rem; font-size: 0.875rem; font-weight: 500; color: #059669; text-decoration: none; transition: background 0.15s;"
+                onmouseover="this.style.background='#f8fafc';" onmouseout="this.style.background='transparent';">
+                {{ icon('shield', size=15, color='#059669') }}
+                <span>Admin Dashboard</span>
+              </a>
+              <a href="{{ url_for('admin.jobs') }}" role="menuitem"
+                style="display: flex; align-items: center; gap: 10px; padding: 0.65rem 1.1rem; font-size: 0.875rem; font-weight: 500; color: #0f172a; text-decoration: none; transition: background 0.15s;"
+                onmouseover="this.style.background='#f8fafc'; this.style.color='#059669';"
+                onmouseout="this.style.background='transparent'; this.style.color='#0f172a';">
+                {{ icon('briefcase', size=15, color='#64748b') }}
+                <span>Job Postings</span>
+              </a>
+              <a href="{{ url_for('admin.applications') }}" role="menuitem"
+                style="display: flex; align-items: center; gap: 10px; padding: 0.65rem 1.1rem; font-size: 0.875rem; font-weight: 500; color: #0f172a; text-decoration: none; transition: background 0.15s;"
+                onmouseover="this.style.background='#f8fafc'; this.style.color='#059669';"
+                onmouseout="this.style.background='transparent'; this.style.color='#0f172a';">
+                {{ icon('users', size=15, color='#64748b') }}
+                <span>Candidate Applications</span>
+              </a>
+              <a href="{{ url_for('admin.templates') }}" role="menuitem"
+                style="display: flex; align-items: center; gap: 10px; padding: 0.65rem 1.1rem; font-size: 0.875rem; font-weight: 500; color: #0f172a; text-decoration: none; transition: background 0.15s;"
+                onmouseover="this.style.background='#f8fafc'; this.style.color='#059669';"
+                onmouseout="this.style.background='transparent'; this.style.color='#0f172a';">
+                {{ icon('file-text', size=15, color='#64748b') }}
+                <span>Templates</span>
+              </a>
+              <a href="{{ url_for('admin.money_management') }}" role="menuitem"
+                style="display: flex; align-items: center; gap: 10px; padding: 0.65rem 1.1rem; font-size: 0.875rem; font-weight: 500; color: #059669; text-decoration: none; transition: background 0.15s;"
+                onmouseover="this.style.background='#f8fafc';" onmouseout="this.style.background='transparent';">
+                {{ icon('wallet', size=15, color='#059669') }}
+                <span>Money Management</span>
+              </a>
+              {% endif %}
+
+              <div style="height: 1px; background: #e2e8f0; margin: 0.35rem 0;"></div>
+
+              {# 3. Log Out #}
+              <a href="{{ url_for('auth.logout') }}" role="menuitem"
+                style="display: flex; align-items: center; gap: 10px; padding: 0.65rem 1.1rem; font-size: 0.875rem; font-weight: 500; color: #dc2626; text-decoration: none; transition: background 0.15s;"
+                onmouseover="this.style.background='#fef2f2';" onmouseout="this.style.background='transparent';">
+                {{ icon('log-out', size=15, color='#dc2626') }}
+                <span>Log Out</span>
+              </a>
+            </div>
           </div>
         </div>
+        {% else %}
+        <a href="{{ url_for('auth.login') }}" class="btn btn-primary btn-sm">Get Started</a>
+        {% endif %}
       </div>
-      {% else %}
-      <a href="{{ url_for('auth.login') }}" class="btn btn-primary btn-sm">Get Started</a>
-      {% endif %}
-    </div>
 
-    {# Mobile toggle #}
-    <button id="nav-toggle-btn" class="nav-toggle" aria-expanded="false" aria-controls="mobile-nav"
-      aria-label="Open menu">
-      <span class="icon-menu">{{ icon('menu', size=22) }}</span>
-      <span class="icon-close" style="display:none;">{{ icon('x', size=22) }}</span>
-    </button>
+      {# Mobile toggle #}
+      <button id="nav-toggle-btn" class="nav-toggle" aria-expanded="false" aria-controls="mobile-nav"
+        aria-label="Open menu">
+        <span class="icon-menu">{{ icon('menu', size=22) }}</span>
+        <span class="icon-close" style="display:none;">{{ icon('x', size=22) }}</span>
+      </button>
+    </div>
   </div>
 </nav>
 
@@ -177,7 +172,7 @@
   <a href="{{ url_for('main.careers') }}"
     class="{{ 'active' if request.path.startswith('/careers') else '' }}">Careers</a>
   <a href="{{ url_for('main.contact') }}"
-    class="{{ 'active' if request.path.startswith('/contact') else '' }}">Contact</a>
+    class="{{ 'active' if request.path.startswith('/contact') else '' }}">Support</a>
   {% if current_user.is_authenticated %}
   <div class="mobile-nav-divider"></div>
   <a href="{{ url_for('main.profile') }}" class="{{ 'active' if request.path == '/profile' else '' }}"
@@ -235,6 +230,22 @@
     var chev = document.getElementById('profile-chevron');
     if (!panel) return;
     var open = panel.style.display === 'block';
+    if (!open) {
+      // Close mobile nav drawer if open so menus never overlap
+      var mobileNav = document.getElementById('mobile-nav');
+      var navToggle = document.getElementById('nav-toggle-btn');
+      if (mobileNav && mobileNav.classList.contains('open')) {
+        mobileNav.classList.remove('open');
+        mobileNav.setAttribute('aria-hidden', 'true');
+        if (navToggle) {
+          navToggle.setAttribute('aria-expanded', 'false');
+          var im = navToggle.querySelector('.icon-menu');
+          var ic = navToggle.querySelector('.icon-close');
+          if (im) im.style.display = 'inline-flex';
+          if (ic) ic.style.display = 'none';
+        }
+      }
+    }
     panel.style.display = open ? 'none' : 'block';
     if (btn) btn.setAttribute('aria-expanded', !open);
     if (chev) chev.style.transform = open ? 'rotate(0deg)' : 'rotate(180deg)';
