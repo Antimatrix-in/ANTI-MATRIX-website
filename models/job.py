@@ -164,6 +164,30 @@ class JobPosting(db.Model):
         b = self.fee_breakdown
         return f"₹{fee} + 18% GST (Total ₹{b['total_amount']:.2f})"
 
+    @property
+    def is_resume_deleted(self):
+        """True when the resume file has been automatically deleted after acknowledgment delivery."""
+        st = (self.resume_cleanup_status or 'NOT_DELETED').strip().upper()
+        return st in ('DELETED', 'ALREADY_MISSING') or self.resume_deleted_at is not None
+
+    @property
+    def has_downloadable_resume(self):
+        """True only when a resume was provided and has not been automatically deleted."""
+        if self.is_resume_deleted:
+            return False
+        return bool(self.resume_path and self.resume_filename and self.resume_filename != 'NOT_PROVIDED')
+
+    @property
+    def resume_deleted_at_ist(self):
+        """Timestamp when resume was automatically deleted converted to Asia/Kolkata (IST)."""
+        if not self.resume_deleted_at:
+            return None
+        dt = self.resume_deleted_at
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=timezone.utc)
+        ist_tz = timezone(timedelta(hours=5, minutes=30))
+        return dt.astimezone(ist_tz)
+
     def get_skills_list(self):
         if not self.skills:
             return []
@@ -256,6 +280,12 @@ class JobApplication(db.Model):
     # Application Success Email Tracking
     application_success_email_status = db.Column(db.String(30), default='PENDING', nullable=False)  # PENDING, SENT, FAILED
     application_success_email_sent_at = db.Column(db.DateTime, nullable=True)
+
+    # Automatic Resume Cleanup Tracking (Post-Acknowledgment Delivery)
+    resume_cleanup_status = db.Column(db.String(30), default='NOT_DELETED', nullable=False)  # NOT_DELETED, DELETED, ALREADY_MISSING, FAILED
+    resume_deleted_at = db.Column(db.DateTime, nullable=True)
+    resume_cleanup_error = db.Column(db.Text, nullable=True)
+    resume_cleanup_attempts = db.Column(db.Integer, default=0, nullable=False)
 
     # Offer Completion & Joining Tracking
     joining_date = db.Column(db.String(100), nullable=True)
@@ -530,6 +560,30 @@ class JobApplication(db.Model):
         elif st in ['new', 'submitted', 'applied']:
             return 'new'
         return 'new'
+
+    @property
+    def is_resume_deleted(self):
+        """True when the resume file has been automatically deleted after acknowledgment delivery."""
+        st = (self.resume_cleanup_status or 'NOT_DELETED').strip().upper()
+        return st in ('DELETED', 'ALREADY_MISSING') or self.resume_deleted_at is not None
+
+    @property
+    def has_downloadable_resume(self):
+        """True only when a resume was provided and has not been automatically deleted."""
+        if self.is_resume_deleted:
+            return False
+        return bool(self.resume_path and self.resume_filename and self.resume_filename != 'NOT_PROVIDED')
+
+    @property
+    def resume_deleted_at_ist(self):
+        """Timestamp when resume was automatically deleted converted to Asia/Kolkata (IST)."""
+        if not self.resume_deleted_at:
+            return None
+        dt = self.resume_deleted_at
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=timezone.utc)
+        ist_tz = timezone(timedelta(hours=5, minutes=30))
+        return dt.astimezone(ist_tz)
 
     def get_skills_list(self):
         if not self.skills:

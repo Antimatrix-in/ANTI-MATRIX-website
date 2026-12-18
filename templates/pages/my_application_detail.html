@@ -114,15 +114,21 @@
           </div>
 
           <div style="display: flex; flex-direction: column; gap: 0.65rem;">
-            <!-- Resume (Always present) -->
+            <!-- Resume -->
             <div style="display: flex; justify-content: space-between; align-items: center; padding: 0.65rem 0.85rem; background: #f8fafc; border-radius: 8px; border: 1px solid #e2e8f0;">
               <div style="display: flex; align-items: center; gap: 8px; min-width: 0; flex: 1;">
                 <div style="color: #059669;">{{ icon('file-text', size=15) }}</div>
                 <span style="font-size: 0.85rem; font-weight: 600; color: #0f172a; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">Resume / CV</span>
               </div>
-              <a href="{{ url_for('main.my_application_document', app_id=app.id, doc_type='resume') }}" target="_blank" class="btn btn-outline btn-sm" style="font-size: 0.75rem; padding: 0.25rem 0.6rem; gap: 4px;">
-                {{ icon('download', size=12) }} Download
-              </a>
+              {% if app.is_resume_deleted %}
+                <span style="font-size: 0.75rem; font-weight: 600; color: #64748b; background: #f1f5f9; padding: 0.2rem 0.55rem; border-radius: 6px;">Automatically Deleted</span>
+              {% elif app.has_downloadable_resume %}
+                <a href="{{ url_for('main.my_application_document', app_id=app.id, doc_type='resume') }}" target="_blank" class="btn btn-outline btn-sm" style="font-size: 0.75rem; padding: 0.25rem 0.6rem; gap: 4px;">
+                  {{ icon('download', size=12) }} Download
+                </a>
+              {% else %}
+                <span style="font-size: 0.75rem; color: #94a3b8;">Not available</span>
+              {% endif %}
             </div>
 
             <!-- Aadhaar (3 Months) -->

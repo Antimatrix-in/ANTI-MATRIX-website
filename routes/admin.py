@@ -1347,6 +1347,9 @@ def download_document(app_id, doc_type):
     as_attachment = request.args.get('download', '0') == '1'
 
     if doc_type == 'resume':
+        if application.is_resume_deleted:
+            flash("Resume was automatically deleted after acknowledgment email delivery.", 'info')
+            return redirect(url_for('admin.application_detail', app_id=application.id))
         folder = current_app.config.get('UPLOAD_FOLDER_RESUMES', os.path.join(current_app.root_path, 'uploads', 'resumes'))
         filename = application.resume_filename
         if application.resume_path and os.path.exists(application.resume_path):
@@ -1364,11 +1367,16 @@ def download_document(app_id, doc_type):
     else:
         abort(404)
 
-    if not filename:
+    if not filename or filename == 'NOT_PROVIDED':
         flash(f"No {doc_type} file found for candidate {application.full_name}.", 'warning')
         return redirect(url_for('admin.application_detail', app_id=application.id))
 
-    return send_from_directory(folder, os.path.basename(filename), as_attachment=as_attachment)
+    safe_name = os.path.basename(filename)
+    if not os.path.exists(os.path.join(folder, safe_name)):
+        flash(f"Requested {doc_type} file is no longer available on the server.", 'info')
+        return redirect(url_for('admin.application_detail', app_id=application.id))
+
+    return send_from_directory(folder, safe_name, as_attachment=as_attachment)
 
 
 @admin_bp.route('/applications/<int:app_id>/resume')

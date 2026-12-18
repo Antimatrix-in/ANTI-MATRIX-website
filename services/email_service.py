@@ -693,6 +693,17 @@ def send_application_successful_email(application):
             if current_app:
                 current_app.logger.error(f"Database error saving EmailLog: {str(db_err)}")
 
+        # Automatically delete resume strictly AFTER successful email delivery
+        if success:
+            try:
+                from services.resume_cleanup_service import cleanup_application_resume
+                cleanup_application_resume(application)
+            except Exception as cleanup_err:
+                if current_app:
+                    current_app.logger.warning(
+                        f"[AckEmail] Deferred resume cleanup for {application.formatted_code}: {cleanup_err}"
+                    )
+
         return success, msg
     except Exception as e:
         if current_app:

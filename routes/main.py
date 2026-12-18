@@ -6,7 +6,7 @@ import json
 from datetime import datetime, timezone, timedelta
 from flask import (
     Blueprint, render_template, request, jsonify, flash,
-    redirect, url_for, current_app, abort, send_from_directory, session
+    redirect, url_for, current_app, abort, send_from_directory, send_file, make_response, session
 )
 from flask_login import current_user, login_required
 from werkzeug.utils import secure_filename
@@ -182,6 +182,16 @@ def ensure_core_database_schema():
                     current_app.logger.warning(f"[MainSchema] MoneyTransaction partner_id note: {mt_err}")
         else:
             all_operations_succeeded = False
+
+        # 6. Ensure resume cleanup tracking columns exist on job_applications
+        try:
+            from services.resume_cleanup_service import ensure_resume_cleanup_schema
+            if not ensure_resume_cleanup_schema():
+                all_operations_succeeded = False
+        except Exception as rc_err:
+            all_operations_succeeded = False
+            if current_app:
+                current_app.logger.warning(f"[MainSchema] Resume cleanup schema note: {rc_err}")
 
         if all_operations_succeeded:
             _CORE_SCHEMA_INITIALIZED = True
@@ -494,6 +504,8 @@ def apply_job(job_id):
                 schedule_application_acknowledgment(application, delay_minutes=5)
             except IntegrityError as ie:
                 db.session.rollback()
+                from services.resume_cleanup_service import remove_temporary_files
+                remove_temporary_files([saved_resume_path])
                 current_app.logger.warning(f"Duplicate applicant prevented by database constraint: {ie}")
                 flash("An application has already been submitted using this email address or mobile number.", "danger")
                 return render_template(
@@ -739,8 +751,10 @@ def apply_job(job_id):
                 if college_id_err:
                     errors.append(f"College ID Card: {college_id_err}")
 
-        # If errors, re-render form with inputs and error alerts
+        # If errors, re-render form with inputs and error alerts (clean up any temp files just uploaded)
         if errors:
+            from services.resume_cleanup_service import remove_temporary_files
+            remove_temporary_files([resume_fpath, aadhaar_fpath, pan_fpath, college_id_fpath])
             for err in errors:
                 flash(err, 'danger')
             return render_template(
@@ -849,8 +863,12 @@ def apply_job(job_id):
                 application.college_id_filename = college_id_fname
                 application.college_id_path = college_id_fpath
             if resume_fname:
+                old_resume_path = application.resume_path
                 application.resume_filename = resume_fname
                 application.resume_path = resume_fpath
+                if old_resume_path and old_resume_path != resume_fpath:
+                    from services.resume_cleanup_service import remove_temporary_files
+                    remove_temporary_files([old_resume_path])
             application.duration = duration_key
             application.application_fee = fee_inr
             application.base_amount = base_amount
@@ -868,6 +886,8 @@ def apply_job(job_id):
             current_app.logger.info("Candidate application created successfully")
         except IntegrityError as ie:
             db.session.rollback()
+            from services.resume_cleanup_service import remove_temporary_files
+            remove_temporary_files([resume_fpath, aadhaar_fpath, pan_fpath, college_id_fpath])
             current_app.logger.warning(f"Duplicate applicant prevented by database constraint: {ie}")
             flash("An application has already been submitted using this email address or mobile number.", "danger")
             return render_template(
@@ -1562,8 +1582,14 @@ def my_application_document(app_id, doc_type):
         abort(404)
 
     if doc_type == 'resume':
+        if application.is_resume_deleted:
+            flash("Your resume was automatically removed after your application acknowledgment email was delivered.", 'info')
+            return redirect(url_for('main.my_application_detail', app_id=application.id))
         folder = current_app.config.get('UPLOAD_FOLDER_RESUMES', os.path.join(current_app.root_path, 'uploads', 'resumes'))
         filename = application.resume_filename
+        if application.resume_path and os.path.exists(application.resume_path):
+            folder = os.path.dirname(application.resume_path)
+            filename = os.path.basename(application.resume_path)
     elif doc_type == 'aadhaar':
         folder = current_app.config.get('UPLOAD_FOLDER_DOCUMENTS', os.path.join(current_app.root_path, 'uploads', 'documents'))
         filename = application.aadhaar_filename
@@ -1576,11 +1602,16 @@ def my_application_document(app_id, doc_type):
     else:
         abort(404)
 
-    if not filename:
+    if not filename or filename == 'NOT_PROVIDED':
         flash(f"No {doc_type} document found for this application.", 'warning')
         return redirect(url_for('main.my_application_detail', app_id=application.id))
 
     safe_filename = os.path.basename(filename)
+    full_path = os.path.join(folder, safe_filename)
+    if not os.path.exists(full_path):
+        flash(f"Requested {doc_type} file is no longer available on the server.", 'info')
+        return redirect(url_for('main.my_application_detail', app_id=application.id))
+
     return send_from_directory(folder, safe_filename)
 
 
@@ -1799,4 +1830,104 @@ def terms():
 @main_bp.route('/refunds')
 def refund_policy():
     return render_template('pages/refund_policy.html')
+
+
+# ==============================================================================
+# PUBLIC EMPLOYEE ID VERIFICATION ROUTES (PERMANENT QR CODE ENDPOINTS)
+# ==============================================================================
+
+def _apply_no_cache_headers(response):
+    """Ensure QR scanners and browsers never serve stale verification assets after replacement."""
+    response.headers['Cache-Control'] = 'no-store, no-cache, must-revalidate, max-age=0'
+    response.headers['Pragma'] = 'no-cache'
+    response.headers['Expires'] = '0'
+    response.headers['X-Content-Type-Options'] = 'nosniff'
+    return response
+
+
+def _render_employee_verification(employee_id):
+    """Shared handler for all permanent public Employee ID verification routes."""
+    from services.employee_verification_service import (
+        get_employee_by_id,
+        resolve_employee_verification_file,
+    )
+
+    employee = get_employee_by_id(employee_id)
+    if not employee:
+        abort(404)
+
+    doc_info = resolve_employee_verification_file(
+        employee['id'],
+        current_app.root_path,
+        configured_dir=current_app.config.get('EMPLOYEE_VERIFICATION_DIR'),
+    )
+    file_url = (
+        url_for('main.employee_verification_file', employee_id=employee['id'], v=doc_info['version'])
+        if doc_info else None
+    )
+    status_code = 200 if doc_info else 404
+    resp = make_response(
+        render_template(
+            'pages/employee_verification.html',
+            employee=employee,
+            doc_info=doc_info,
+            file_url=file_url,
+        ),
+        status_code,
+    )
+    return _apply_no_cache_headers(resp)
+
+
+@main_bp.route('/rohit-AM2008', methods=['GET'], strict_slashes=False)
+def verify_employee_rohit_am2008():
+    return _render_employee_verification('AM2008')
+
+
+@main_bp.route('/praveen-AM0907', methods=['GET'], strict_slashes=False)
+def verify_employee_praveen_am0907():
+    return _render_employee_verification('AM0907')
+
+
+@main_bp.route('/bharath-babu-AM0503', methods=['GET'], strict_slashes=False)
+def verify_employee_bharath_babu_am0503():
+    return _render_employee_verification('AM0503')
+
+
+@main_bp.route('/sathish-kumar-AM1405', methods=['GET'], strict_slashes=False)
+def verify_employee_sathish_kumar_am1405():
+    return _render_employee_verification('AM1405')
+
+
+@main_bp.route('/employee-verification/<string:employee_id>/file', methods=['GET'])
+def employee_verification_file(employee_id):
+    """Serve the verified employee image or PDF inline with zero caching."""
+    from services.employee_verification_service import (
+        get_employee_by_id,
+        resolve_employee_verification_file,
+    )
+
+    employee = get_employee_by_id(employee_id)
+    if not employee:
+        abort(404)
+
+    doc_info = resolve_employee_verification_file(
+        employee['id'],
+        current_app.root_path,
+        configured_dir=current_app.config.get('EMPLOYEE_VERIFICATION_DIR'),
+    )
+    if not doc_info:
+        abort(404)
+
+    resp = make_response(
+        send_file(
+            doc_info['path'],
+            mimetype=doc_info['mimetype'],
+            as_attachment=False,
+            download_name=doc_info['filename'],
+            conditional=False,
+        )
+    )
+    safe_dl_name = secure_filename(doc_info['filename']) or f"{employee['id']}{doc_info['ext']}"
+    resp.headers['Content-Disposition'] = f'inline; filename="{safe_dl_name}"'
+    return _apply_no_cache_headers(resp)
 

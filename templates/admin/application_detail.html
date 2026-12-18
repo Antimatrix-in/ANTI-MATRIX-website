@@ -39,7 +39,11 @@
         </p>
       </div>
       <div style="display: flex; gap: var(--space-sm); align-items: center; flex-wrap: wrap;">
-        {% if app.resume_path and app.resume_filename != 'NOT_PROVIDED' %}
+        {% if app.is_resume_deleted %}
+          <span class="badge-status" style="background: #f1f5f9; color: #475569; border-color: #cbd5e1; font-size: 0.8rem; font-weight: 600; display: inline-flex; align-items: center; gap: 5px;">
+            {{ icon('trash-2', size=13) }} Resume: Automatically Deleted
+          </span>
+        {% elif app.has_downloadable_resume %}
           <a href="{{ url_for('admin.download_document', app_id=app.id, doc_type='resume', download=1) }}" class="btn btn-outline btn-sm" style="gap: 6px;">
             {{ icon('download', size=14) }} Download Resume
           </a>
@@ -125,7 +129,7 @@
           </h3>
           {% set email_st = app.ack_email_status %}
           {% if email_st == 'Sent' %}
-            <span class="badge-status active" style="font-size: 0.8rem;">Sent</span>
+            <span class="badge-status active" style="font-size: 0.8rem;">Acknowledgment Email Sent</span>
           {% elif email_st == 'Processing' %}
             <span class="badge-status" style="font-size: 0.8rem; background: #eff6ff; color: #2563eb;">Processing</span>
           {% elif email_st == 'Failed' %}
@@ -162,6 +166,12 @@
                   {{ app.ack_email_sent_at.strftime('%d %b %Y, %H:%M:%S UTC') }}
                 {% endif %}
               </span>
+            </div>
+          {% endif %}
+          {% if app.is_resume_deleted %}
+            <div style="display: flex; justify-content: space-between; margin-bottom: 4px;">
+              <span style="color: var(--color-text-dim);">Resume Storage:</span>
+              <span style="font-weight: 600; color: #475569;">Resume: Automatically Deleted</span>
             </div>
           {% endif %}
           {% if app.ack_email_attempts > 0 %}
@@ -342,7 +352,11 @@
 
           <dt style="color: var(--color-text-dim);">Resume File:</dt>
           <dd style="margin: 0;">
-            {% if app.resume_path and app.resume_filename != 'NOT_PROVIDED' %}
+            {% if app.is_resume_deleted %}
+              <span style="color: #64748b; font-weight: 600; display: inline-flex; align-items: center; gap: 4px;">
+                {{ icon('trash-2', size=12) }} Resume: Automatically Deleted
+              </span>
+            {% elif app.has_downloadable_resume %}
               <a href="{{ url_for('admin.download_document', app_id=app.id, doc_type='resume') }}" target="_blank" style="color: var(--color-primary-light); font-weight: 600; text-decoration: none; display: inline-flex; align-items: center; gap: 4px;">
                 {{ icon('download', size=12) }} View Resume
               </a>

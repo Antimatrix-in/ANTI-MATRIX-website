@@ -83,6 +83,16 @@ def process_due_acknowledgment_emails(app=None, delay_minutes=None):
 
 def _execute_email_processing(delay_minutes=None):
     from models import EmailTemplateMapping
+    try:
+        from services.resume_cleanup_service import (
+            ensure_resume_cleanup_schema,
+            cleanup_application_resume,
+            retry_failed_resume_cleanups,
+        )
+        ensure_resume_cleanup_schema()
+    except Exception:
+        cleanup_application_resume = None
+        retry_failed_resume_cleanups = None
 
     mapping = None
     try:
@@ -110,6 +120,7 @@ def _execute_email_processing(delay_minutes=None):
     # Fetch candidate applications where email is due using normalized UTC comparison
     due_apps = get_due_applications(delay_minutes=effective_delay)
     sent_count = 0
+    processed_cleanup_ids = set()
 
     for app_record in due_apps:
         # Check retry limit: count failed attempts in EmailLog
@@ -197,6 +208,17 @@ def _execute_email_processing(delay_minutes=None):
 
                 db.session.commit()
                 sent_count += 1
+
+                # Automatically delete resume file ONLY after successful email delivery
+                if cleanup_application_resume is not None:
+                    processed_cleanup_ids.add(app_instance.id)
+                    try:
+                        cleanup_application_resume(app_instance)
+                    except Exception as cleanup_err:
+                        if current_app:
+                            current_app.logger.warning(
+                                f"[AckEmailWorker] Deferred resume cleanup for {app_instance.formatted_code}: {cleanup_err}"
+                            )
             else:
                 app_instance.application_success_email_status = 'Failed'
 
@@ -236,6 +258,14 @@ def _execute_email_processing(delay_minutes=None):
                 db.session.commit()
             except Exception:
                 db.session.rollback()
+
+    # Retry any previously failed background resume cleanups safely (excluding current batch)
+    if retry_failed_resume_cleanups is not None:
+        try:
+            retry_failed_resume_cleanups(exclude_ids=processed_cleanup_ids)
+        except Exception as retry_err:
+            if current_app:
+                current_app.logger.warning(f"[AckEmailWorker] Resume cleanup retry note: {retry_err}")
 
     return sent_count
 
