@@ -9,9 +9,14 @@ zero public upload surface, strict path confinement, magic-byte file
 validation, and immediate cache-busted updates when maintainers replace files.
 """
 
+import logging
 import os
 from collections import OrderedDict
 from datetime import datetime, timedelta, timezone
+from flask import current_app
+
+logger = logging.getLogger('anti_matrix')
+_VERIFICATION_SCHEMA_INITIALIZED = False
 
 
 # Immutable mapping of verified employees and their permanent QR routes
@@ -217,6 +222,113 @@ def resolve_employee_verification_file(employee_id, app_root_path, configured_di
     return candidates[0]
 
 
+def _rollback_quietly():
+    """Safely resets any failed SQLAlchemy transaction so subsequent queries never hit InFailedSqlTransaction."""
+    try:
+        from models import db
+        db.session.rollback()
+    except Exception:
+        pass
+
+
+def _safe_strip(value):
+    """Converts optional or non-string DB fields (e.g., None, date, int) safely to a trimmed string or None."""
+    if value is None:
+        return None
+    text_val = str(value).strip()
+    return text_val or None
+
+
+def ensure_employee_verification_schema(force=False):
+    """
+    Idempotently and non-destructively ensures production PostgreSQL / SQLite schema
+    supports Employee Verification privacy fields (`mobile_number`, `blood_group`,
+    `show_mobile_publicly`, `show_blood_group_publicly`) and `employee_verification_preferences`
+    without dropping tables or requiring `app.py` replacement during deploy.
+    """
+    global _VERIFICATION_SCHEMA_INITIALIZED
+    if _VERIFICATION_SCHEMA_INITIALIZED and not force:
+        return True
+
+    try:
+        from sqlalchemy import inspect, text
+        from models import db
+        from models.employee import EmployeeVerificationPreference
+
+        inspector = inspect(db.engine)
+        table_names = set(inspector.get_table_names())
+        is_sqlite = (db.engine.dialect.name == 'sqlite')
+        all_ok = True
+
+        if 'employee_verification_preferences' not in table_names:
+            try:
+                EmployeeVerificationPreference.__table__.create(db.engine, checkfirst=True)
+            except Exception as pref_err:
+                all_ok = False
+                (current_app.logger if current_app else logger).warning(
+                    f"[VerificationSchema] Preference table creation note: {pref_err}"
+                )
+
+        if 'employees' in table_names:
+            try:
+                emp_cols = {c['name'] for c in inspector.get_columns('employees')}
+                bool_false = "0" if is_sqlite else "FALSE"
+                ddl_statements = []
+
+                if 'mobile_number' not in emp_cols:
+                    ddl_statements.append(
+                        "ALTER TABLE employees ADD COLUMN mobile_number VARCHAR(30)"
+                        if is_sqlite else
+                        "ALTER TABLE employees ADD COLUMN IF NOT EXISTS mobile_number VARCHAR(30)"
+                    )
+                if 'blood_group' not in emp_cols:
+                    ddl_statements.append(
+                        "ALTER TABLE employees ADD COLUMN blood_group VARCHAR(10)"
+                        if is_sqlite else
+                        "ALTER TABLE employees ADD COLUMN IF NOT EXISTS blood_group VARCHAR(10)"
+                    )
+                if 'show_mobile_publicly' not in emp_cols:
+                    ddl_statements.append(
+                        f"ALTER TABLE employees ADD COLUMN show_mobile_publicly BOOLEAN DEFAULT {bool_false} NOT NULL"
+                        if is_sqlite else
+                        f"ALTER TABLE employees ADD COLUMN IF NOT EXISTS show_mobile_publicly BOOLEAN DEFAULT {bool_false} NOT NULL"
+                    )
+                if 'show_blood_group_publicly' not in emp_cols:
+                    ddl_statements.append(
+                        f"ALTER TABLE employees ADD COLUMN show_blood_group_publicly BOOLEAN DEFAULT {bool_false} NOT NULL"
+                        if is_sqlite else
+                        f"ALTER TABLE employees ADD COLUMN IF NOT EXISTS show_blood_group_publicly BOOLEAN DEFAULT {bool_false} NOT NULL"
+                    )
+
+                if ddl_statements:
+                    with db.engine.begin() as conn:
+                        for stmt in ddl_statements:
+                            conn.execute(text(stmt))
+                        conn.execute(text(
+                            f"UPDATE employees SET show_mobile_publicly = {bool_false} WHERE show_mobile_publicly IS NULL"
+                        ))
+                        conn.execute(text(
+                            f"UPDATE employees SET show_blood_group_publicly = {bool_false} WHERE show_blood_group_publicly IS NULL"
+                        ))
+            except Exception as emp_col_err:
+                all_ok = False
+                (current_app.logger if current_app else logger).warning(
+                    f"[VerificationSchema] Employees column check note: {emp_col_err}"
+                )
+
+        if all_ok:
+            sync_existing_employee_personal_fields()
+            _VERIFICATION_SCHEMA_INITIALIZED = True
+            return True
+        return False
+    except Exception as schema_err:
+        _rollback_quietly()
+        (current_app.logger if current_app else logger).warning(
+            f"[VerificationSchema] Schema heal note: {schema_err}"
+        )
+        return False
+
+
 def sync_existing_employee_personal_fields():
     """
     Safely updates mobile_number and blood_group on existing Employee database
@@ -226,20 +338,26 @@ def sync_existing_employee_personal_fields():
     from models import db
     from models.employee import Employee
 
-    changed = False
-    for emp_id, priv in _EMPLOYEE_PRIVATE_CONTACTS.items():
-        db_emp = Employee.query.filter_by(employee_id=emp_id).first()
-        if not db_emp:
-            continue
-        if db_emp.mobile_number != priv['mobile_number']:
-            db_emp.mobile_number = priv['mobile_number']
-            changed = True
-        if db_emp.blood_group != priv['blood_group']:
-            db_emp.blood_group = priv['blood_group']
-            changed = True
+    try:
+        changed = False
+        for emp_id, priv in _EMPLOYEE_PRIVATE_CONTACTS.items():
+            db_emp = Employee.query.filter_by(employee_id=emp_id).first()
+            if not db_emp:
+                continue
+            if db_emp.mobile_number != priv['mobile_number']:
+                db_emp.mobile_number = priv['mobile_number']
+                changed = True
+            if db_emp.blood_group != priv['blood_group']:
+                db_emp.blood_group = priv['blood_group']
+                changed = True
 
-    if changed:
-        db.session.commit()
+        if changed:
+            db.session.commit()
+    except Exception as sync_err:
+        _rollback_quietly()
+        (current_app.logger if current_app else logger).warning(
+            f"[VerificationSchema] Personal field sync note: {sync_err}"
+        )
 
 
 def is_authorized_employee_viewer(employee, viewer_user):
@@ -268,6 +386,8 @@ def update_employee_privacy_preferences(employee_id, show_mobile_publicly, show_
     if not employee:
         return None
 
+    ensure_employee_verification_schema()
+
     from models import db
     from models.employee import Employee, EmployeeVerificationPreference
 
@@ -280,16 +400,29 @@ def update_employee_privacy_preferences(employee_id, show_mobile_publicly, show_
     pref.show_blood_group_publicly = bool(show_blood_group_publicly)
     pref.updated_by_user_id = updated_by_user_id
 
-    db_emp = Employee.query.filter_by(employee_id=employee['id']).first()
-    if db_emp is not None:
-        db_emp.show_mobile_publicly = bool(show_mobile_publicly)
-        db_emp.show_blood_group_publicly = bool(show_blood_group_publicly)
-        priv = _EMPLOYEE_PRIVATE_CONTACTS.get(employee['id'])
-        if priv:
-            if not db_emp.mobile_number:
-                db_emp.mobile_number = priv['mobile_number']
-            if not db_emp.blood_group:
-                db_emp.blood_group = priv['blood_group']
+    try:
+        db_emp = Employee.query.filter_by(employee_id=employee['id']).first()
+        if db_emp is not None:
+            db_emp.show_mobile_publicly = bool(show_mobile_publicly)
+            db_emp.show_blood_group_publicly = bool(show_blood_group_publicly)
+            priv = _EMPLOYEE_PRIVATE_CONTACTS.get(employee['id'])
+            if priv:
+                if not db_emp.mobile_number:
+                    db_emp.mobile_number = priv['mobile_number']
+                if not db_emp.blood_group:
+                    db_emp.blood_group = priv['blood_group']
+    except Exception as emp_update_err:
+        _rollback_quietly()
+        (current_app.logger if current_app else logger).warning(
+            f"[VerificationPrivacy] Employee mirror update note for {employee['id']}: {emp_update_err}"
+        )
+        pref = EmployeeVerificationPreference.query.filter_by(employee_id=employee['id']).first()
+        if not pref:
+            pref = EmployeeVerificationPreference(employee_id=employee['id'])
+            db.session.add(pref)
+        pref.show_mobile_publicly = bool(show_mobile_publicly)
+        pref.show_blood_group_publicly = bool(show_blood_group_publicly)
+        pref.updated_by_user_id = updated_by_user_id
 
     db.session.commit()
     return pref
@@ -319,40 +452,55 @@ def build_employee_verification_context(employee_id, app_root_path, configured_d
     date_of_joining = None
     db_valid = True
 
+    ensure_employee_verification_schema()
+
     try:
-        from models.employee import Employee, EmployeeVerificationPreference
+        from models.employee import Employee
         db_emp = Employee.query.filter_by(employee_id=employee['id']).first()
-        pref = EmployeeVerificationPreference.query.filter_by(employee_id=employee['id']).first()
 
         if db_emp is not None:
-            status_norm = (db_emp.account_status or '').strip().lower()
+            status_norm = (_safe_strip(getattr(db_emp, 'account_status', None)) or '').lower()
             db_valid = (status_norm == 'active')
-            if db_emp.job:
-                if getattr(db_emp.job, 'title', None):
-                    designation = db_emp.job.title.strip() or None
-                if getattr(db_emp.job, 'department', None):
-                    department = db_emp.job.department.strip() or None
-            if db_emp.application:
-                if not department and getattr(db_emp.application, 'department', None):
-                    department = db_emp.application.department.strip() or None
-                if getattr(db_emp.application, 'joining_date', None):
-                    date_of_joining = db_emp.application.joining_date.strip() or None
-            if not employee.get('email') and db_emp.candidate_email:
-                employee['email'] = db_emp.candidate_email.strip().lower()
-            if getattr(db_emp, 'mobile_number', None):
-                resolved_mobile = db_emp.mobile_number.strip()
-            if getattr(db_emp, 'blood_group', None):
-                resolved_blood_group = db_emp.blood_group.strip()
+            job_obj = getattr(db_emp, 'job', None)
+            if job_obj:
+                designation = _safe_strip(getattr(job_obj, 'title', None))
+                department = _safe_strip(getattr(job_obj, 'department', None))
+            app_obj = getattr(db_emp, 'application', None)
+            if app_obj:
+                if not department:
+                    department = _safe_strip(getattr(app_obj, 'department', None))
+                date_of_joining = _safe_strip(getattr(app_obj, 'joining_date', None))
+            if not employee.get('email'):
+                cand_email = _safe_strip(getattr(db_emp, 'candidate_email', None))
+                if cand_email:
+                    employee['email'] = cand_email.lower()
+            db_mobile = _safe_strip(getattr(db_emp, 'mobile_number', None))
+            if db_mobile:
+                resolved_mobile = db_mobile
+            db_blood = _safe_strip(getattr(db_emp, 'blood_group', None))
+            if db_blood:
+                resolved_blood_group = db_blood
             show_mobile_publicly = bool(getattr(db_emp, 'show_mobile_publicly', False))
             show_blood_group_publicly = bool(getattr(db_emp, 'show_blood_group_publicly', False))
+    except Exception as emp_err:
+        # Roll back immediately so PostgreSQL never enters InFailedSqlTransaction
+        _rollback_quietly()
+        (current_app.logger if current_app else logger).warning(
+            f"[VerificationContext] Employee lookup fallback for {employee['id']}: {emp_err}"
+        )
 
+    try:
+        from models.employee import EmployeeVerificationPreference
+        pref = EmployeeVerificationPreference.query.filter_by(employee_id=employee['id']).first()
         # Dedicated preference table overrides if present (e.g., when no onboarding Employee row exists)
         if pref is not None:
             show_mobile_publicly = bool(pref.show_mobile_publicly)
             show_blood_group_publicly = bool(pref.show_blood_group_publicly)
-    except Exception:
-        # Preserve verification availability even if DB tables are uninitialized
-        pass
+    except Exception as pref_err:
+        _rollback_quietly()
+        (current_app.logger if current_app else logger).warning(
+            f"[VerificationContext] Preference lookup fallback for {employee['id']}: {pref_err}"
+        )
 
     employee['designation'] = designation
     employee['department'] = department

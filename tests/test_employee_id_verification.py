@@ -584,6 +584,105 @@ class EmployeeIdVerificationTestCase(unittest.TestCase):
                 User.query.filter(User.id.in_([owner_id, other_id])).delete(synchronize_session=False)
                 db.session.commit()
 
+    def test_14_schema_self_healing_when_legacy_columns_missing_and_db_resilience(self):
+        """Schema self-healing adds missing Employee columns and recovers cleanly from DB query errors on all 4 routes."""
+        from unittest.mock import patch
+        from sqlalchemy import inspect, text
+        import routes.main as main_routes
+        import services.employee_verification_service as ev_svc
+        from models.user import User
+
+        # Simulate legacy production schema (before mobile_number/blood_group/privacy columns existed)
+        with self.app.app_context():
+            with db.engine.begin() as conn:
+                conn.execute(text("DROP TABLE IF EXISTS employee_verification_preferences"))
+                conn.execute(text("DROP TABLE IF EXISTS employees"))
+                conn.execute(text("""
+                    CREATE TABLE employees (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT,
+                        employee_id VARCHAR(20) NOT NULL UNIQUE,
+                        application_id INTEGER UNIQUE,
+                        password_hash VARCHAR(256) NOT NULL,
+                        temp_password_encrypted VARCHAR(500),
+                        temporary_password_active BOOLEAN DEFAULT 1 NOT NULL,
+                        account_status VARCHAR(30) DEFAULT 'active' NOT NULL,
+                        created_at DATETIME NOT NULL,
+                        updated_at DATETIME NOT NULL
+                    )
+                """))
+                conn.execute(text("""
+                    INSERT INTO employees (employee_id, password_hash, account_status, created_at, updated_at)
+                    VALUES ('AM0503', 'pbkdf2:sha256:dummy', 'active', '2026-01-01 00:00:00', '2026-01-01 00:00:00')
+                """))
+
+            # Reset module schema flags as happens on a fresh worker boot without updated app.py
+            main_routes._CORE_SCHEMA_INITIALIZED = False
+            ev_svc._VERIFICATION_SCHEMA_INITIALIZED = False
+
+            admin_user = User(name='Recovery Admin', email='recovery-admin@antimatrix.co.in', role='admin')
+            admin_user.set_password('RecoverPass123!')
+            db.session.add(admin_user)
+            db.session.commit()
+            admin_id = admin_user.id
+
+        try:
+            # First request triggers auto_heal_core_schema -> heals DB and returns 200 for all 4 routes
+            with self.client.session_transaction() as sess:
+                sess['_user_id'] = str(admin_id)
+                sess['_fresh'] = True
+
+            for route, eid, mobile in [
+                ('/bharath-babu-AM0503', 'AM0503', '+91 7401592018'),
+                ('/rohit-AM2008', 'AM2008', '+91 94980 50929'),
+                ('/praveen-AM0907', 'AM0907', '+91 88254 18639'),
+                ('/sathish-kumar-AM1405', 'AM1405', '+91 8608849130'),
+            ]:
+                with self.subTest(phase='self_healed', route=route):
+                    res = self.client.get(route)
+                    self.assertEqual(res.status_code, 200)
+                    html = res.data.decode('utf-8')
+                    self.assertIn(eid, html)
+                    self.assertIn(mobile, html)
+
+            # Verify columns & existing AM0503 row were preserved without duplication
+            with self.app.app_context():
+                insp = inspect(db.engine)
+                cols = {c['name'] for c in insp.get_columns('employees')}
+                self.assertTrue({'mobile_number', 'blood_group', 'show_mobile_publicly', 'show_blood_group_publicly'}.issubset(cols))
+                self.assertIn('employee_verification_preferences', insp.get_table_names())
+                from models.employee import Employee
+                rec = Employee.query.filter_by(employee_id='AM0503').first()
+                self.assertIsNotNone(rec)
+                self.assertEqual(rec.mobile_number, '+91 7401592018')
+                self.assertEqual(rec.blood_group, 'O+')
+
+            # Even if Employee.query hits a real DB column error mid-request while logged in, rollback prevents 500
+            with self.app.app_context():
+                with db.engine.begin() as conn:
+                    conn.execute(text("DROP TABLE IF EXISTS employees"))
+                    conn.execute(text("""
+                        CREATE TABLE employees (
+                            id INTEGER PRIMARY KEY AUTOINCREMENT,
+                            employee_id VARCHAR(20) NOT NULL UNIQUE,
+                            application_id INTEGER UNIQUE,
+                            password_hash VARCHAR(256) NOT NULL,
+                            account_status VARCHAR(30) DEFAULT 'active' NOT NULL,
+                            created_at DATETIME NOT NULL,
+                            updated_at DATETIME NOT NULL
+                        )
+                    """))
+            with patch.object(ev_svc, 'ensure_employee_verification_schema', return_value=True):
+                for route in ['/bharath-babu-AM0503', '/rohit-AM2008', '/praveen-AM0907', '/sathish-kumar-AM1405']:
+                    with self.subTest(phase='fallback_broken_schema', route=route):
+                        res = self.client.get(route)
+                        self.assertEqual(res.status_code, 200)
+        finally:
+            with self.app.app_context():
+                db.engine.dispose()
+                db.create_all()
+                User.query.filter_by(id=admin_id).delete()
+                db.session.commit()
+
 
 if __name__ == '__main__':
     unittest.main()

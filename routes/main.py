@@ -193,6 +193,16 @@ def ensure_core_database_schema():
             if current_app:
                 current_app.logger.warning(f"[MainSchema] Resume cleanup schema note: {rc_err}")
 
+        # 7. Ensure employee verification columns and preference table exist
+        try:
+            from services.employee_verification_service import ensure_employee_verification_schema
+            if not ensure_employee_verification_schema():
+                all_operations_succeeded = False
+        except Exception as ev_err:
+            all_operations_succeeded = False
+            if current_app:
+                current_app.logger.warning(f"[MainSchema] Employee verification schema note: {ev_err}")
+
         if all_operations_succeeded:
             _CORE_SCHEMA_INITIALIZED = True
             return True
@@ -1907,13 +1917,24 @@ def update_employee_verification_privacy(employee_id):
     show_mobile = request.form.get('show_mobile_publicly') in ('1', 'true', 'on', 'yes')
     show_blood = request.form.get('show_blood_group_publicly') in ('1', 'true', 'on', 'yes')
 
-    update_employee_privacy_preferences(
-        employee['id'],
-        show_mobile_publicly=show_mobile,
-        show_blood_group_publicly=show_blood,
-        updated_by_user_id=getattr(current_user, 'id', None),
-    )
-    flash('Verification disclosure preferences updated successfully.', 'success')
+    try:
+        update_employee_privacy_preferences(
+            employee['id'],
+            show_mobile_publicly=show_mobile,
+            show_blood_group_publicly=show_blood,
+            updated_by_user_id=getattr(current_user, 'id', None),
+        )
+        flash('Verification disclosure preferences updated successfully.', 'success')
+    except Exception as pref_err:
+        try:
+            db.session.rollback()
+        except Exception:
+            pass
+        current_app.logger.error(
+            f"[VerificationPrivacy] Failed updating preferences for {employee['id']}: {pref_err}",
+            exc_info=True,
+        )
+        flash('Unable to update disclosure preferences right now. Please try again.', 'error')
     return redirect(employee['route'])
 
 
