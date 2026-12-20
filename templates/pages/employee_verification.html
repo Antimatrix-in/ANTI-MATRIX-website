@@ -564,7 +564,7 @@
           <div class="ev-card-body">
             <!-- Left: Authentic Employee Photograph -->
             <div class="ev-photo-col">
-              <div class="ev-photo-frame">
+              <div class="ev-photo-frame" style="aspect-ratio: {{ employee.photo_aspect or '2 / 3' }};">
                 <img
                   src="{{ file_url }}"
                   alt="Official Employee Photograph — {{ employee.name }} ({{ employee.id }})"
