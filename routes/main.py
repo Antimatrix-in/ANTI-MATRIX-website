@@ -1873,6 +1873,7 @@ def _render_employee_verification(employee_id):
             doc_info=doc_info,
             file_url=file_url,
             is_verified=is_verified,
+            authenticity_checks=context.get('authenticity_checks', []),
         ),
         status_code,
     )

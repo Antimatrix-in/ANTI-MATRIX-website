@@ -296,6 +296,94 @@
     font-weight: 700;
   }
 
+  /* Authenticity & Verification Details Panels */
+  .ev-sub-sections {
+    border-top: 1px solid #e2e8f0;
+    padding: 1.25rem 1.75rem;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 1.25rem;
+    background: #ffffff;
+  }
+  .ev-sub-box {
+    background: #f8fafc;
+    border: 1px solid #e2e8f0;
+    border-radius: 12px;
+    padding: 1rem 1.15rem;
+    min-width: 0;
+  }
+  .ev-sub-title {
+    font-size: 0.72rem;
+    font-weight: 800;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: #0f172a;
+    margin-bottom: 0.75rem;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .ev-meta-rows {
+    display: flex;
+    flex-direction: column;
+    gap: 0.55rem;
+  }
+  .ev-meta-row {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+  .ev-meta-k {
+    font-size: 0.68rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: #64748b;
+  }
+  .ev-meta-v {
+    font-size: 0.84rem;
+    font-weight: 700;
+    color: #0f172a;
+    word-break: break-word;
+    overflow-wrap: anywhere;
+  }
+  .ev-meta-v a {
+    color: #059669;
+    text-decoration: none;
+  }
+  .ev-meta-v a:hover {
+    text-decoration: underline;
+  }
+  .ev-check-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 0.55rem;
+  }
+  .ev-check-item {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    font-size: 0.84rem;
+    font-weight: 600;
+    color: #1e293b;
+    line-height: 1.4;
+  }
+  .ev-check-icon {
+    width: 18px;
+    height: 18px;
+    border-radius: 50%;
+    background: #dcfce7;
+    color: #059669;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    margin-top: 1px;
+  }
+
   /* QR Footer Strip */
   .ev-card-footer {
     background: #f8fafc;
@@ -393,6 +481,11 @@
     .ev-info-grid {
       grid-template-columns: 1fr;
       gap: 0.7rem;
+    }
+    .ev-sub-sections {
+      grid-template-columns: 1fr;
+      padding: 1.1rem 1.15rem;
+      gap: 0.9rem;
     }
     .ev-card-footer {
       padding: 1.1rem 1.15rem;
@@ -501,6 +594,25 @@
                   <div class="ev-info-value" style="font-family: var(--font-mono, monospace);">{{ employee.id }}</div>
                 </div>
 
+                {% if employee.separate_status_fields %}
+                <div class="ev-info-cell">
+                  <div class="ev-info-label">Verification Status</div>
+                  <div class="ev-info-value">
+                    <span class="ev-status-inline">
+                      {{ icon('check-circle', size=14) }} VERIFIED
+                    </span>
+                  </div>
+                </div>
+
+                <div class="ev-info-cell">
+                  <div class="ev-info-label">Employment Status</div>
+                  <div class="ev-info-value">
+                    <span class="ev-status-inline">
+                      {{ icon('shield-check', size=14) }} {{ employee.employment_status }}
+                    </span>
+                  </div>
+                </div>
+                {% else %}
                 <div class="ev-info-cell">
                   <div class="ev-info-label">Verification Status</div>
                   <div class="ev-info-value">
@@ -509,6 +621,7 @@
                     </span>
                   </div>
                 </div>
+                {% endif %}
 
                 <div class="ev-info-cell">
                   <div class="ev-info-label">Company Name</div>
@@ -522,8 +635,29 @@
                   </div>
                 </div>
 
-                <div class="ev-info-cell full-span">
-                  <div class="ev-info-label">Official Website</div>
+                {% if employee.designation %}
+                <div class="ev-info-cell">
+                  <div class="ev-info-label">Designation</div>
+                  <div class="ev-info-value">{{ employee.designation }}</div>
+                </div>
+                {% endif %}
+
+                {% if employee.department %}
+                <div class="ev-info-cell">
+                  <div class="ev-info-label">Department</div>
+                  <div class="ev-info-value">{{ employee.department }}</div>
+                </div>
+                {% endif %}
+
+                {% if employee.date_of_joining %}
+                <div class="ev-info-cell">
+                  <div class="ev-info-label">Date of Joining</div>
+                  <div class="ev-info-value">{{ employee.date_of_joining }}</div>
+                </div>
+                {% endif %}
+
+                <div class="ev-info-cell {{ 'full-span' if not employee.separate_status_fields else '' }}">
+                  <div class="ev-info-label">Company Website</div>
                   <div class="ev-info-value">
                     <a href="{{ employee.website }}" target="_blank" rel="noopener noreferrer">{{ employee.website }}</a>
                   </div>
@@ -531,6 +665,51 @@
               </div>
             </div>
           </div>
+
+          {% if employee.show_authenticity_checks %}
+          <!-- Verification Details & Authenticity Verification -->
+          <div class="ev-sub-sections">
+            <div class="ev-sub-box">
+              <div class="ev-sub-title">
+                {{ icon('file-text', size=14, color='#059669') }}
+                <span>Verification Details</span>
+              </div>
+              <div class="ev-meta-rows">
+                {% if employee.verification_ref %}
+                <div class="ev-meta-row">
+                  <span class="ev-meta-k">Verification Reference</span>
+                  <span class="ev-meta-v" style="font-family: var(--font-mono, monospace);">{{ employee.verification_ref }}</span>
+                </div>
+                {% endif %}
+                <div class="ev-meta-row">
+                  <span class="ev-meta-k">Verification URL</span>
+                  <span class="ev-meta-v"><a href="{{ employee.canonical_url }}">{{ employee.canonical_url }}</a></span>
+                </div>
+                <div class="ev-meta-row">
+                  <span class="ev-meta-k">Verification Date</span>
+                  <span class="ev-meta-v">{{ employee.verified_at_display }}</span>
+                </div>
+              </div>
+            </div>
+
+            <div class="ev-sub-box">
+              <div class="ev-sub-title">
+                {{ icon('shield-check', size=14, color='#059669') }}
+                <span>Authenticity Verification</span>
+              </div>
+              <ul class="ev-check-list">
+                {% for chk in authenticity_checks %}
+                  {% if chk.passed %}
+                  <li class="ev-check-item">
+                    <span class="ev-check-icon" aria-hidden="true">{{ icon('check', size=11, stroke_width=3) }}</span>
+                    <span>{{ chk.label }}</span>
+                  </li>
+                  {% endif %}
+                {% endfor %}
+              </ul>
+            </div>
+          </div>
+          {% endif %}
 
           <!-- QR Code & Canonical Verification Link Footer -->
           <div class="ev-card-footer">

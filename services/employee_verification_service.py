@@ -11,11 +11,25 @@ validation, and immediate cache-busted updates when maintainers replace files.
 
 import os
 from collections import OrderedDict
+from datetime import datetime, timedelta, timezone
 
 
 # Immutable mapping of verified employees and their permanent QR routes
 VERIFIED_EMPLOYEES = OrderedDict([
-    ('AM2008', {'id': 'AM2008', 'name': 'ROHIT R', 'route': '/rohit-AM2008'}),
+    ('AM2008', {
+        'id': 'AM2008',
+        'name': 'ROHIT R',
+        'email': 'rohit@antimatrix.co.in',
+        'company': 'Anti-Matrix',
+        'website': 'https://www.antimatrix.co.in',
+        'route': '/rohit-AM2008',
+        'canonical_url': 'https://www.antimatrix.co.in/rohit-AM2008',
+        'qr_svg_path': 'images/qr_AM2008.svg',
+        'verification_ref': 'AM-VER-AM2008',
+        'use_corporate_card': True,
+        'separate_status_fields': True,
+        'show_authenticity_checks': True,
+    }),
     ('AM0907', {'id': 'AM0907', 'name': 'PRAVEEN R', 'route': '/praveen-AM0907'}),
     ('AM0503', {
         'id': 'AM0503',
@@ -179,6 +193,8 @@ def build_employee_verification_context(employee_id, app_root_path, configured_d
 
     employee = dict(base_employee)
     designation = None
+    department = None
+    date_of_joining = None
     db_valid = True
 
     try:
@@ -187,8 +203,16 @@ def build_employee_verification_context(employee_id, app_root_path, configured_d
         if db_emp is not None:
             status_norm = (db_emp.account_status or '').strip().lower()
             db_valid = (status_norm == 'active')
-            if db_emp.job and getattr(db_emp.job, 'title', None):
-                designation = db_emp.job.title.strip() or None
+            if db_emp.job:
+                if getattr(db_emp.job, 'title', None):
+                    designation = db_emp.job.title.strip() or None
+                if getattr(db_emp.job, 'department', None):
+                    department = db_emp.job.department.strip() or None
+            if db_emp.application:
+                if not department and getattr(db_emp.application, 'department', None):
+                    department = db_emp.application.department.strip() or None
+                if getattr(db_emp.application, 'joining_date', None):
+                    date_of_joining = db_emp.application.joining_date.strip() or None
             if not employee.get('email') and db_emp.candidate_email:
                 employee['email'] = db_emp.candidate_email.strip().lower()
     except Exception:
@@ -196,6 +220,8 @@ def build_employee_verification_context(employee_id, app_root_path, configured_d
         pass
 
     employee['designation'] = designation
+    employee['department'] = department
+    employee['date_of_joining'] = date_of_joining
 
     doc_info = resolve_employee_verification_file(
         employee['id'],
@@ -205,9 +231,33 @@ def build_employee_verification_context(employee_id, app_root_path, configured_d
 
     is_verified = bool(doc_info is not None and db_valid)
     employee['verification_status'] = 'Active / Verified' if is_verified else 'Unavailable'
+    employee['employment_status'] = 'ACTIVE' if db_valid and doc_info is not None else 'INACTIVE'
+
+    ist_now = datetime.now(timezone(timedelta(hours=5, minutes=30)))
+    employee['verified_at_display'] = ist_now.strftime('%d %b %Y, %I:%M %p IST')
+
+    authenticity_checks = [
+        {
+            'label': 'Employee record successfully verified',
+            'passed': bool(is_verified),
+        },
+        {
+            'label': 'Employee ID matches company records',
+            'passed': bool(base_employee and base_employee.get('id') == str(employee_id).strip() and db_valid),
+        },
+        {
+            'label': 'Official email associated with employee record',
+            'passed': bool(employee.get('email')),
+        },
+        {
+            'label': 'Employee photograph associated with the record',
+            'passed': bool(doc_info is not None and doc_info.get('media_type') == 'image'),
+        },
+    ]
 
     return {
         'employee': employee,
         'doc_info': doc_info,
         'is_verified': is_verified,
+        'authenticity_checks': authenticity_checks,
     }
