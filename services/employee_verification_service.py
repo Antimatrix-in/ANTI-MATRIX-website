@@ -17,7 +17,17 @@ from collections import OrderedDict
 VERIFIED_EMPLOYEES = OrderedDict([
     ('AM2008', {'id': 'AM2008', 'name': 'ROHIT R', 'route': '/rohit-AM2008'}),
     ('AM0907', {'id': 'AM0907', 'name': 'PRAVEEN R', 'route': '/praveen-AM0907'}),
-    ('AM0503', {'id': 'AM0503', 'name': 'BHARATH BABU N', 'route': '/bharath-babu-AM0503'}),
+    ('AM0503', {
+        'id': 'AM0503',
+        'name': 'BHARATH BABU N',
+        'email': 'bharath@antimatrix.co.in',
+        'company': 'Anti-Matrix',
+        'website': 'https://www.antimatrix.co.in',
+        'route': '/bharath-babu-AM0503',
+        'canonical_url': 'https://www.antimatrix.co.in/bharath-babu-AM0503',
+        'qr_svg_path': 'images/qr_AM0503.svg',
+        'use_corporate_card': True,
+    }),
     ('AM1405', {'id': 'AM1405', 'name': 'SATHISH KUMAR D', 'route': '/sathish-kumar-AM1405'}),
 ])
 
@@ -152,3 +162,52 @@ def resolve_employee_verification_file(employee_id, app_root_path, configured_di
 
     candidates.sort(key=lambda item: (item['is_custom'], item['mtime_ns'], item['filename']), reverse=True)
     return candidates[0]
+
+
+def build_employee_verification_context(employee_id, app_root_path, configured_dir=None):
+    """
+    Assembles validated verification metadata from the registry, database (if present),
+    and local verification media directory without exposing sensitive fields.
+
+    Returns:
+        dict with keys: employee, doc_info, is_verified, db_status
+        or None if employee_id is not a registered verification record.
+    """
+    base_employee = get_employee_by_id(employee_id)
+    if not base_employee:
+        return None
+
+    employee = dict(base_employee)
+    designation = None
+    db_valid = True
+
+    try:
+        from models.employee import Employee
+        db_emp = Employee.query.filter_by(employee_id=employee['id']).first()
+        if db_emp is not None:
+            status_norm = (db_emp.account_status or '').strip().lower()
+            db_valid = (status_norm == 'active')
+            if db_emp.job and getattr(db_emp.job, 'title', None):
+                designation = db_emp.job.title.strip() or None
+            if not employee.get('email') and db_emp.candidate_email:
+                employee['email'] = db_emp.candidate_email.strip().lower()
+    except Exception:
+        # Preserve verification availability even if DB tables are uninitialized
+        pass
+
+    employee['designation'] = designation
+
+    doc_info = resolve_employee_verification_file(
+        employee['id'],
+        app_root_path,
+        configured_dir=configured_dir,
+    )
+
+    is_verified = bool(doc_info is not None and db_valid)
+    employee['verification_status'] = 'Active / Verified' if is_verified else 'Unavailable'
+
+    return {
+        'employee': employee,
+        'doc_info': doc_info,
+        'is_verified': is_verified,
+    }

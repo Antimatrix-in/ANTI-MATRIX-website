@@ -216,6 +216,57 @@ class EmployeeIdVerificationTestCase(unittest.TestCase):
         self.assertEqual(self.client.get('/careers').status_code, 200)
         self.assertEqual(self.client.get('/about').status_code, 200)
 
+    def test_08_bharath_am0503_corporate_card_qr_and_db_validation(self):
+        """AM0503 renders upgraded corporate verification card, real portrait, QR SVG, and DB status enforcement."""
+        res = self.client.get('/bharath-babu-AM0503')
+        self.assertEqual(res.status_code, 200)
+        html = res.data.decode('utf-8')
+
+        # Required corporate verification fields
+        self.assertIn('BHARATH BABU N', html)
+        self.assertIn('AM0503', html)
+        self.assertIn('bharath@antimatrix.co.in', html)
+        self.assertIn('Anti-Matrix', html)
+        self.assertIn('https://www.antimatrix.co.in', html)
+        self.assertIn('https://www.antimatrix.co.in/bharath-babu-AM0503', html)
+        self.assertIn('VERIFIED ID', html)
+        self.assertIn('Active / Verified', html)
+        self.assertIn('qr_AM0503.svg', html)
+
+        # No placeholder or dev instructions
+        self.assertNotIn('SAMPLE VERIFICATION PLACEHOLDER', html)
+        self.assertNotIn('Replace file in employee_verification/AM0503/ to update', html)
+        self.assertNotIn('Generic placeholder document', html)
+
+        # QR static file loads with HTTP 200
+        qr_res = self.client.get('/static/images/qr_AM0503.svg')
+        self.assertEqual(qr_res.status_code, 200)
+        self.assertIn(b'<svg', qr_res.data)
+        qr_res.close()
+
+        # Portrait image is served cleanly
+        img_res = self.client.get('/employee-verification/AM0503/file')
+        self.assertEqual(img_res.status_code, 200)
+        self.assertGreater(len(img_res.data), 100000)
+        img_res.close()
+
+        # DB inactive account must NOT display VERIFIED badge
+        from models.employee import Employee
+        with self.app.app_context():
+            emp_rec = Employee(employee_id='AM0503', account_status='inactive')
+            emp_rec.set_password('TestPass123!')
+            db.session.add(emp_rec)
+            db.session.commit()
+            try:
+                blocked_res = self.client.get('/bharath-babu-AM0503')
+                self.assertEqual(blocked_res.status_code, 404)
+                blocked_html = blocked_res.data.decode('utf-8')
+                self.assertNotIn('VERIFIED ID', blocked_html)
+                self.assertIn('Verification Document Unavailable', blocked_html)
+            finally:
+                db.session.delete(emp_rec)
+                db.session.commit()
+
 
 if __name__ == '__main__':
     unittest.main()

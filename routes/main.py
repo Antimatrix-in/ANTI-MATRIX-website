@@ -1847,31 +1847,32 @@ def _apply_no_cache_headers(response):
 
 def _render_employee_verification(employee_id):
     """Shared handler for all permanent public Employee ID verification routes."""
-    from services.employee_verification_service import (
-        get_employee_by_id,
-        resolve_employee_verification_file,
-    )
+    from services.employee_verification_service import build_employee_verification_context
 
-    employee = get_employee_by_id(employee_id)
-    if not employee:
-        abort(404)
-
-    doc_info = resolve_employee_verification_file(
-        employee['id'],
+    context = build_employee_verification_context(
+        employee_id,
         current_app.root_path,
         configured_dir=current_app.config.get('EMPLOYEE_VERIFICATION_DIR'),
     )
+    if not context:
+        abort(404)
+
+    employee = context['employee']
+    doc_info = context['doc_info']
+    is_verified = context['is_verified']
+
     file_url = (
         url_for('main.employee_verification_file', employee_id=employee['id'], v=doc_info['version'])
         if doc_info else None
     )
-    status_code = 200 if doc_info else 404
+    status_code = 200 if is_verified else 404
     resp = make_response(
         render_template(
             'pages/employee_verification.html',
             employee=employee,
             doc_info=doc_info,
             file_url=file_url,
+            is_verified=is_verified,
         ),
         status_code,
     )
