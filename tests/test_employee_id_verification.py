@@ -452,54 +452,64 @@ class EmployeeIdVerificationTestCase(unittest.TestCase):
                 db.session.commit()
 
     def test_12_personal_fields_privacy_and_authorized_visibility_all_four_employees(self):
-        """Mobile Number & Blood Group are withheld publicly by default and visible accurately only to authorized viewers."""
+        """Consented Mobile Number & Blood Group display accurately without Private labels, and hide cleanly when unconsented."""
+        from models.employee import EmployeeVerificationPreference
         from models.user import User
 
         expected = [
-            ('AM0503', '/bharath-babu-AM0503', 'bharath@antimatrix.co.in', '+91 7401592018', 'O+'),
-            ('AM1405', '/sathish-kumar-AM1405', 'satishkumar@antimatrix.co.in', '+91 8608849130', 'O+'),
+            ('AM0503', '/bharath-babu-AM0503', 'bharath@antimatrix.co.in', '+91 74015 92018', 'O+'),
+            ('AM1405', '/sathish-kumar-AM1405', 'satishkumar@antimatrix.co.in', '+91 86088 49130', 'O+'),
             ('AM0907', '/praveen-AM0907', 'praveen@antimatrix.co.in', '+91 88254 18639', 'B+'),
             ('AM2008', '/rohit-AM2008', 'rohit@antimatrix.co.in', '+91 94980 50929', 'O+'),
         ]
         all_mobiles = [item[3] for item in expected]
 
-        # 1. Anonymous public QR visitors MUST NOT receive any private mobile or blood group in HTML
+        # 1. Consented public QR visitors see exact employee mobile/blood group and NO Private Access Labels
         for emp_id, route, email, mobile, blood in expected:
-            with self.subTest(mode='public', emp_id=emp_id):
+            with self.subTest(mode='public_consented', emp_id=emp_id):
                 res = self.client.get(route)
                 self.assertEqual(res.status_code, 200)
                 html = res.data.decode('utf-8')
                 self.assertIn(email, html)
-                self.assertIn('Private (Authorized Access Only)', html)
+                self.assertIn(mobile, html)
+                self.assertIn(blood, html)
+                self.assertIn('Employee-provided', html)
+                self.assertNotIn('Private (Authorized Access Only)', html)
                 self.assertNotIn('<form class="ev-privacy-bar"', html)
                 self.assertNotIn('Public QR Visibility:', html)
-                for m in all_mobiles:
-                    self.assertNotIn(m, html)
-                self.assertNotIn('Employee-provided', html)
+                for other_mobile in all_mobiles:
+                    if other_mobile != mobile:
+                        self.assertNotIn(other_mobile, html)
 
-        # 2. Authorized Admin sees exact employee-specific mobile and blood group (no cross-employee leakage)
+        # 2. Authorized Admin sees exact employee details + privacy controls; withdrawing consent hides public values
         with self.app.app_context():
             admin_user = User(name='Admin Tester', email='verify-admin@antimatrix.co.in', role='admin')
             admin_user.set_password('AdminPass123!')
             unrelated_user = User(name='Random Member', email='random-member@example.com', role='member')
             unrelated_user.set_password('MemberPass123!')
             db.session.add_all([admin_user, unrelated_user])
+            # Simulate consent NOT granted for AM0503
+            pref_0503 = EmployeeVerificationPreference.query.filter_by(employee_id='AM0503').first()
+            if pref_0503:
+                pref_0503.show_mobile_publicly = False
+                pref_0503.show_blood_group_publicly = False
             db.session.commit()
             admin_id = admin_user.id
             unrelated_id = unrelated_user.id
 
         try:
-            # Unrelated authenticated member is blocked from private values
+            # Unrelated authenticated member sees neither mobile/blood group nor Private Access Labels when unconsented
             with self.client.session_transaction() as sess:
                 sess['_user_id'] = str(unrelated_id)
                 sess['_fresh'] = True
             res_unrel = self.client.get('/bharath-babu-AM0503')
             self.assertEqual(res_unrel.status_code, 200)
             html_unrel = res_unrel.data.decode('utf-8')
-            self.assertNotIn('+91 7401592018', html_unrel)
-            self.assertIn('Private (Authorized Access Only)', html_unrel)
+            self.assertNotIn('+91 74015 92018', html_unrel)
+            self.assertNotIn('Employee-provided', html_unrel)
+            self.assertNotIn('Private (Authorized Access Only)', html_unrel)
 
-            # Admin sees exact mapped mobile & blood group for each of the 4 employees
+            # Admin sees exact mapped mobile & blood group for each of the 4 employees + privacy bar
             with self.client.session_transaction() as sess:
                 sess['_user_id'] = str(admin_id)
                 sess['_fresh'] = True
@@ -527,6 +537,7 @@ class EmployeeIdVerificationTestCase(unittest.TestCase):
         from services.employee_verification_service import sync_existing_employee_personal_fields
 
         with self.app.app_context():
+            EmployeeVerificationPreference.query.filter_by(employee_id='AM0907').delete()
             owner_user = User(name='Praveen R', email='praveen@antimatrix.co.in', role='member')
             owner_user.set_password('OwnerPass123!')
             other_user = User(name='Stranger', email='stranger@example.com', role='member')
@@ -544,8 +555,8 @@ class EmployeeIdVerificationTestCase(unittest.TestCase):
             self.assertEqual(len(refreshed), 1)
             self.assertEqual(refreshed[0].mobile_number, '+91 88254 18639')
             self.assertEqual(refreshed[0].blood_group, 'B+')
-            self.assertFalse(refreshed[0].show_mobile_publicly)
-            self.assertFalse(refreshed[0].show_blood_group_publicly)
+            self.assertTrue(refreshed[0].show_mobile_publicly)
+            self.assertTrue(refreshed[0].show_blood_group_publicly)
 
         try:
             # Unauthorized user cannot toggle privacy (403)
@@ -558,7 +569,7 @@ class EmployeeIdVerificationTestCase(unittest.TestCase):
             })
             self.assertEqual(forbidden.status_code, 403)
 
-            # Owning employee enables mobile publicly while keeping blood group private
+            # Owning employee enables mobile publicly while keeping blood group hidden
             with self.client.session_transaction() as sess:
                 sess['_user_id'] = str(owner_id)
                 sess['_fresh'] = True
@@ -568,7 +579,7 @@ class EmployeeIdVerificationTestCase(unittest.TestCase):
             self.assertEqual(ok_post.status_code, 302)
             self.assertIn('/praveen-AM0907', ok_post.location)
 
-            # Log out -> public QR page now shows mobile ONLY, blood group remains private
+            # Log out -> public QR page now shows mobile ONLY, hides blood group cleanly without Private labels
             with self.client.session_transaction() as sess:
                 sess.clear()
             pub_res = self.client.get('/praveen-AM0907')
@@ -576,7 +587,7 @@ class EmployeeIdVerificationTestCase(unittest.TestCase):
             pub_html = pub_res.data.decode('utf-8')
             self.assertIn('+91 88254 18639', pub_html)
             self.assertNotIn('Employee-provided', pub_html)
-            self.assertIn('Private (Authorized Access Only)', pub_html)
+            self.assertNotIn('Private (Authorized Access Only)', pub_html)
         finally:
             with self.app.app_context():
                 EmployeeVerificationPreference.query.filter_by(employee_id='AM0907').delete()
@@ -632,10 +643,10 @@ class EmployeeIdVerificationTestCase(unittest.TestCase):
                 sess['_fresh'] = True
 
             for route, eid, mobile in [
-                ('/bharath-babu-AM0503', 'AM0503', '+91 7401592018'),
+                ('/bharath-babu-AM0503', 'AM0503', '+91 74015 92018'),
                 ('/rohit-AM2008', 'AM2008', '+91 94980 50929'),
                 ('/praveen-AM0907', 'AM0907', '+91 88254 18639'),
-                ('/sathish-kumar-AM1405', 'AM1405', '+91 8608849130'),
+                ('/sathish-kumar-AM1405', 'AM1405', '+91 86088 49130'),
             ]:
                 with self.subTest(phase='self_healed', route=route):
                     res = self.client.get(route)
@@ -653,7 +664,7 @@ class EmployeeIdVerificationTestCase(unittest.TestCase):
                 from models.employee import Employee
                 rec = Employee.query.filter_by(employee_id='AM0503').first()
                 self.assertIsNotNone(rec)
-                self.assertEqual(rec.mobile_number, '+91 7401592018')
+                self.assertEqual(rec.mobile_number, '+91 74015 92018')
                 self.assertEqual(rec.blood_group, 'O+')
 
             # Even if Employee.query hits a real DB column error mid-request while logged in, rollback prevents 500

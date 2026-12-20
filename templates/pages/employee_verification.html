@@ -12,45 +12,50 @@
 {% block content %}
 <style>
   .ev-page {
-    padding-top: calc(var(--nav-height, 80px) + 1.5rem);
-    padding-bottom: 3.5rem;
+    padding-top: calc(var(--nav-height, 80px) + 1.25rem);
+    padding-bottom: 2.75rem;
     background: #f8fafc;
     min-height: 84vh;
-    overflow-x: hidden;
+    overflow-x: clip;
+  }
+  .ev-page *,
+  .ev-page *::before,
+  .ev-page *::after {
+    box-sizing: border-box;
   }
   .ev-container {
-    max-width: 880px;
+    max-width: 1180px;
     width: 100%;
     margin: 0 auto;
-    padding: 0 1rem;
+    padding: 0 1.5rem;
   }
   .ev-status-header {
     background: #ffffff;
     border: 1px solid #e2e8f0;
     border-radius: 14px;
-    padding: 1.25rem 1.5rem;
-    margin-bottom: 1.25rem;
+    padding: 0.95rem 1.5rem;
+    margin-bottom: 1rem;
     box-shadow: 0 2px 10px rgba(15, 23, 42, 0.04);
     display: flex;
     justify-content: space-between;
     align-items: center;
     flex-wrap: wrap;
-    gap: 1rem;
+    gap: 0.85rem;
   }
   .ev-kicker-pill {
     display: inline-flex;
     align-items: center;
     gap: 6px;
-    font-size: 0.72rem;
+    font-size: 0.7rem;
     font-weight: 700;
     text-transform: uppercase;
     letter-spacing: 0.06em;
     color: #059669;
     background: #ecfdf5;
     border: 1px solid #a7f3d0;
-    padding: 0.24rem 0.7rem;
+    padding: 0.2rem 0.65rem;
     border-radius: 9999px;
-    margin-bottom: 0.5rem;
+    margin-bottom: 0.4rem;
   }
   .ev-kicker-pill.is-unverified {
     color: #dc2626;
@@ -59,30 +64,30 @@
   }
   .ev-header-name {
     margin: 0;
-    font-size: clamp(1.3rem, 3vw, 1.75rem);
+    font-size: clamp(1.25rem, 2.4vw, 1.65rem);
     font-weight: 800;
     color: #0f172a;
     letter-spacing: -0.015em;
     line-height: 1.2;
   }
   .ev-header-meta {
-    margin: 0.35rem 0 0 0;
-    font-size: 0.9rem;
+    margin: 0.25rem 0 0 0;
+    font-size: 0.88rem;
     color: #475569;
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 0.5rem 0.85rem;
+    gap: 0.45rem 0.75rem;
   }
   .ev-id-chip {
     font-family: var(--font-mono, monospace);
     color: #0f172a;
     background: #f1f5f9;
     border: 1px solid #e2e8f0;
-    padding: 0.12rem 0.5rem;
+    padding: 0.1rem 0.48rem;
     border-radius: 5px;
     font-weight: 700;
-    font-size: 0.85rem;
+    font-size: 0.84rem;
   }
   .ev-record-pill {
     display: inline-flex;
@@ -93,7 +98,7 @@
     color: #065f46;
     background: #ecfdf5;
     border: 1px solid #a7f3d0;
-    padding: 0.42rem 0.85rem;
+    padding: 0.4rem 0.85rem;
     border-radius: 8px;
     white-space: nowrap;
   }
@@ -108,7 +113,7 @@
   }
   .ev-card-banner {
     background: linear-gradient(135deg, #030a07 0%, #071f16 65%, #062b1d 100%);
-    padding: 1.25rem 1.75rem;
+    padding: 1rem 1.65rem;
     border-bottom: 3px solid #10b981;
     display: flex;
     justify-content: space-between;
@@ -166,10 +171,10 @@
   }
 
   .ev-card-body {
-    padding: 1.75rem;
+    padding: 1.5rem 1.65rem;
     display: grid;
-    grid-template-columns: 205px minmax(0, 1fr);
-    gap: 1.85rem;
+    grid-template-columns: 225px minmax(0, 1fr);
+    gap: 1.75rem;
     align-items: start;
   }
   .ev-photo-col {
@@ -179,8 +184,8 @@
   }
   .ev-photo-frame {
     width: 100%;
-    max-width: 205px;
-    aspect-ratio: 2 / 3;
+    max-width: 225px;
+    aspect-ratio: 3 / 4;
     background: #ffffff;
     border: 1.5px solid #cbd5e1;
     border-radius: 12px;
@@ -194,17 +199,18 @@
   .ev-photo-img {
     width: 100%;
     height: 100%;
-    object-fit: contain;
+    object-fit: cover;
+    object-position: center 16%;
     border-radius: 8px;
     display: block;
     background: #ffffff;
   }
   .ev-photo-caption {
-    margin-top: 0.55rem;
-    font-size: 0.72rem;
-    font-weight: 600;
+    margin-top: 0.5rem;
+    font-size: 0.7rem;
+    font-weight: 700;
     color: #64748b;
-    letter-spacing: 0.04em;
+    letter-spacing: 0.05em;
     text-transform: uppercase;
     text-align: center;
   }
@@ -216,12 +222,12 @@
     display: inline-flex;
     align-items: center;
     gap: 6px;
-    font-size: 0.72rem;
+    font-size: 0.7rem;
     font-weight: 800;
     letter-spacing: 0.07em;
     text-transform: uppercase;
     color: #059669;
-    margin-bottom: 0.35rem;
+    margin-bottom: 0.25rem;
   }
   .ev-active-dot {
     width: 7px;
@@ -233,7 +239,7 @@
   }
   .ev-emp-name {
     margin: 0;
-    font-size: clamp(1.35rem, 2.6vw, 1.75rem);
+    font-size: clamp(1.3rem, 2.2vw, 1.65rem);
     font-weight: 800;
     color: #0f172a;
     letter-spacing: -0.015em;
@@ -241,24 +247,34 @@
     word-break: break-word;
   }
   .ev-emp-designation {
-    margin: 0.3rem 0 0 0;
-    font-size: 0.92rem;
+    margin: 0.25rem 0 0 0;
+    font-size: 0.9rem;
     font-weight: 600;
     color: #047857;
   }
 
   .ev-info-grid {
-    margin-top: 1.25rem;
+    margin-top: 0.95rem;
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 0.85rem;
+    gap: 0.75rem;
+    align-items: stretch;
   }
   .ev-info-cell {
     background: #f8fafc;
     border: 1px solid #e2e8f0;
     border-radius: 10px;
-    padding: 0.75rem 0.9rem;
+    padding: 0.68rem 0.9rem;
     min-width: 0;
+    height: 100%;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    transition: border-color 0.16s ease, box-shadow 0.16s ease;
+  }
+  .ev-info-cell:hover {
+    border-color: #a7f3d0;
+    box-shadow: 0 2px 8px rgba(5, 150, 105, 0.06);
   }
   .ev-info-cell.full-span {
     grid-column: 1 / -1;
@@ -550,21 +566,53 @@
     color: #64748b;
   }
 
-  @media (max-width: 700px) {
+  @media (max-width: 1024px) and (min-width: 768px) {
+    .ev-container {
+      max-width: 960px;
+      padding: 0 1.25rem;
+    }
+    .ev-card-body {
+      grid-template-columns: 190px minmax(0, 1fr);
+      gap: 1.35rem;
+      padding: 1.35rem;
+    }
+    .ev-photo-frame {
+      max-width: 190px;
+    }
+    .ev-info-grid {
+      grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+      gap: 0.75rem;
+    }
+    .ev-sub-sections {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      padding: 1.15rem 1.35rem;
+      gap: 1rem;
+    }
+    .ev-card-footer {
+      padding: 1rem 1.35rem;
+    }
+  }
+
+  @media (max-width: 767px) {
     .ev-page {
-      padding-top: calc(var(--nav-height, 68px) + 1rem);
-      padding-bottom: 2.5rem;
+      padding-top: calc(var(--nav-height, 68px) + 0.85rem);
+      padding-bottom: 2.25rem;
+    }
+    .ev-container {
+      max-width: 100%;
+      padding: 0 0.85rem;
     }
     .ev-status-header {
-      padding: 1rem 1.1rem;
+      padding: 0.9rem 1rem;
+      gap: 0.7rem;
     }
     .ev-card-banner {
-      padding: 1rem 1.15rem;
+      padding: 0.9rem 1rem;
     }
     .ev-card-body {
       grid-template-columns: 1fr;
-      padding: 1.35rem 1.15rem;
-      gap: 1.25rem;
+      padding: 1.15rem 1rem;
+      gap: 1.1rem;
     }
     .ev-photo-frame {
       max-width: 170px;
@@ -572,17 +620,34 @@
     .ev-details-col {
       text-align: left;
     }
+    .ev-active-kicker,
+    .ev-emp-name,
+    .ev-emp-designation {
+      text-align: center;
+      justify-content: center;
+      width: 100%;
+    }
     .ev-info-grid {
       grid-template-columns: 1fr;
-      gap: 0.7rem;
+      gap: 0.65rem;
+      margin-top: 0.95rem;
     }
+    .ev-cell-id { order: 1; }
+    .ev-cell-ver-status { order: 2; }
+    .ev-cell-emp-status { order: 3; }
+    .ev-cell-email { order: 4; }
+    .ev-cell-mobile { order: 5; }
+    .ev-cell-blood { order: 6; }
+    .ev-cell-website { order: 7; }
+    .ev-cell-company { order: 8; }
+    .ev-cell-extra { order: 9; }
     .ev-sub-sections {
       grid-template-columns: 1fr;
-      padding: 1.1rem 1.15rem;
-      gap: 0.9rem;
+      padding: 1rem;
+      gap: 0.85rem;
     }
     .ev-card-footer {
-      padding: 1.1rem 1.15rem;
+      padding: 1rem;
       flex-direction: column;
       align-items: center;
       text-align: center;
@@ -658,14 +723,13 @@
           <div class="ev-card-body">
             <!-- Left: Authentic Employee Photograph -->
             <div class="ev-photo-col">
-              <div class="ev-photo-frame" style="aspect-ratio: {{ employee.photo_aspect or '2 / 3' }};">
+              <div class="ev-photo-frame">
                 <img
                   src="{{ file_url }}"
                   alt="Official Employee Photograph — {{ employee.name }} ({{ employee.id }})"
                   loading="eager"
                   decoding="async"
                   class="ev-photo-img"
-                  style="object-fit: contain;"
                 />
               </div>
               <div class="ev-photo-caption">Official Portrait</div>
@@ -683,14 +747,14 @@
               {% endif %}
 
               <div class="ev-info-grid">
-                <div class="ev-info-cell">
-                  <div class="ev-info-label">Employee ID</div>
+                <div class="ev-info-cell ev-cell-id">
+                  <div class="ev-info-label">{{ icon('credit-card', size=12, color='#059669') }} <span>Employee ID</span></div>
                   <div class="ev-info-value" style="font-family: var(--font-mono, monospace);">{{ employee.id }}</div>
                 </div>
 
                 {% if employee.separate_status_fields %}
-                <div class="ev-info-cell">
-                  <div class="ev-info-label">Verification Status</div>
+                <div class="ev-info-cell ev-cell-ver-status">
+                  <div class="ev-info-label">{{ icon('check-circle', size=12, color='#059669') }} <span>Verification Status</span></div>
                   <div class="ev-info-value">
                     <span class="ev-status-inline">
                       {{ icon('check-circle', size=14) }} VERIFIED
@@ -698,8 +762,8 @@
                   </div>
                 </div>
 
-                <div class="ev-info-cell">
-                  <div class="ev-info-label">Employment Status</div>
+                <div class="ev-info-cell ev-cell-emp-status">
+                  <div class="ev-info-label">{{ icon('shield-check', size=12, color='#059669') }} <span>Employment Status</span></div>
                   <div class="ev-info-value">
                     <span class="ev-status-inline">
                       {{ icon('shield-check', size=14) }} {{ employee.employment_status }}
@@ -707,8 +771,8 @@
                   </div>
                 </div>
                 {% else %}
-                <div class="ev-info-cell">
-                  <div class="ev-info-label">Verification Status</div>
+                <div class="ev-info-cell ev-cell-ver-status">
+                  <div class="ev-info-label">{{ icon('check-circle', size=12, color='#059669') }} <span>Verification Status</span></div>
                   <div class="ev-info-value">
                     <span class="ev-status-inline">
                       {{ icon('check-circle', size=14) }} Active / Verified
@@ -717,42 +781,45 @@
                 </div>
                 {% endif %}
 
-                <div class="ev-info-cell">
-                  <div class="ev-info-label">Company Name</div>
+                <div class="ev-info-cell ev-cell-company">
+                  <div class="ev-info-label">{{ icon('briefcase', size=12, color='#059669') }} <span>Company Name</span></div>
                   <div class="ev-info-value">{{ employee.company }}</div>
                 </div>
 
-                <div class="ev-info-cell full-span">
+                <div class="ev-info-cell ev-cell-email">
                   <div class="ev-info-label">{{ icon('mail', size=12, color='#059669') }} <span>Official Email</span></div>
                   <div class="ev-info-value">
                     <a href="mailto:{{ employee.email }}">{{ employee.email }}</a>
                   </div>
                 </div>
 
-                <div class="ev-info-cell">
+                {% if (can_view_mobile and employee.mobile_number) or is_authorized_viewer %}
+                <div class="ev-info-cell ev-cell-mobile">
                   <div class="ev-info-label">
                     {{ icon('phone', size=12, color='#059669') }} <span>Mobile Number</span>
                     {% if is_authorized_viewer %}
                       <span class="ev-vis-chip {{ 'is-public' if employee.show_mobile_publicly else 'is-private' }}">
-                        {{ 'Public' if employee.show_mobile_publicly else 'Private' }}
+                        {{ 'Public' if employee.show_mobile_publicly else 'Hidden' }}
                       </span>
                     {% endif %}
                   </div>
                   <div class="ev-info-value">
                     {% if can_view_mobile and employee.mobile_number %}
-                      <span>{{ employee.mobile_number }}</span>
+                      <a href="tel:{{ employee.mobile_number | replace(' ', '') }}" style="color: #0f172a;">{{ employee.mobile_number }}</a>
                     {% else %}
-                      <span class="ev-private-pill">{{ icon('lock', size=12, color='#64748b') }} Private (Authorized Access Only)</span>
+                      <span class="ev-private-pill">{{ icon('lock', size=12, color='#64748b') }} Consent Pending</span>
                     {% endif %}
                   </div>
                 </div>
+                {% endif %}
 
-                <div class="ev-info-cell">
+                {% if (can_view_blood_group and employee.blood_group) or is_authorized_viewer %}
+                <div class="ev-info-cell ev-cell-blood">
                   <div class="ev-info-label">
                     {{ icon('droplet', size=12, color='#be123c') }} <span>Blood Group</span>
                     {% if is_authorized_viewer %}
                       <span class="ev-vis-chip {{ 'is-public' if employee.show_blood_group_publicly else 'is-private' }}">
-                        {{ 'Public' if employee.show_blood_group_publicly else 'Private' }}
+                        {{ 'Public' if employee.show_blood_group_publicly else 'Hidden' }}
                       </span>
                     {% endif %}
                   </div>
@@ -763,33 +830,34 @@
                         <span class="ev-self-reported-note">Employee-provided</span>
                       </span>
                     {% else %}
-                      <span class="ev-private-pill">{{ icon('lock', size=12, color='#64748b') }} Private (Authorized Access Only)</span>
+                      <span class="ev-private-pill">{{ icon('lock', size=12, color='#64748b') }} Consent Pending</span>
                     {% endif %}
                   </div>
                 </div>
+                {% endif %}
 
                 {% if employee.designation %}
-                <div class="ev-info-cell">
+                <div class="ev-info-cell ev-cell-extra">
                   <div class="ev-info-label">Designation</div>
                   <div class="ev-info-value">{{ employee.designation }}</div>
                 </div>
                 {% endif %}
 
                 {% if employee.department %}
-                <div class="ev-info-cell">
+                <div class="ev-info-cell ev-cell-extra">
                   <div class="ev-info-label">Department</div>
                   <div class="ev-info-value">{{ employee.department }}</div>
                 </div>
                 {% endif %}
 
                 {% if employee.date_of_joining %}
-                <div class="ev-info-cell">
+                <div class="ev-info-cell ev-cell-extra">
                   <div class="ev-info-label">Date of Joining</div>
                   <div class="ev-info-value">{{ employee.date_of_joining }}</div>
                 </div>
                 {% endif %}
 
-                <div class="ev-info-cell {{ 'full-span' if not (employee.designation or employee.department or employee.date_of_joining) else '' }}">
+                <div class="ev-info-cell ev-cell-website">
                   <div class="ev-info-label">{{ icon('globe', size=12, color='#059669') }} <span>Company Website</span></div>
                   <div class="ev-info-value">
                     <a href="{{ employee.website }}" target="_blank" rel="noopener noreferrer">{{ employee.website }}</a>

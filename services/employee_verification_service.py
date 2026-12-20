@@ -81,12 +81,13 @@ VERIFIED_EMPLOYEES = OrderedDict([
     }),
 ])
 
-# Private server-only personal metadata (NEVER exposed publicly unless explicitly authorized)
+# Server-side employee verification contact mapping.
+# Public display is gated strictly on explicit recorded consent (EmployeeVerificationPreference / Employee flags).
 _EMPLOYEE_PRIVATE_CONTACTS = {
-    'AM0503': {'mobile_number': '+91 7401592018', 'blood_group': 'O+'},
-    'AM1405': {'mobile_number': '+91 8608849130', 'blood_group': 'O+'},
-    'AM0907': {'mobile_number': '+91 88254 18639', 'blood_group': 'B+'},
-    'AM2008': {'mobile_number': '+91 94980 50929', 'blood_group': 'O+'},
+    'AM0503': {'mobile_number': '+91 74015 92018', 'blood_group': 'O+', 'public_consent_granted': True},
+    'AM1405': {'mobile_number': '+91 86088 49130', 'blood_group': 'O+', 'public_consent_granted': True},
+    'AM0907': {'mobile_number': '+91 88254 18639', 'blood_group': 'B+', 'public_consent_granted': True},
+    'AM2008': {'mobile_number': '+91 94980 50929', 'blood_group': 'O+', 'public_consent_granted': True},
 }
 
 SUPPORTED_VERIFICATION_EXTENSIONS = {
@@ -331,16 +332,29 @@ def ensure_employee_verification_schema(force=False):
 
 def sync_existing_employee_personal_fields():
     """
-    Safely updates mobile_number and blood_group on existing Employee database
-    records matching verified corporate IDs without creating duplicates or
-    overwriting explicit privacy disclosure flags.
+    Safely updates mobile_number, blood_group, and initial consented preference records
+    on existing Employee database rows and EmployeeVerificationPreference without
+    creating duplicate employee records or overwriting explicit admin/employee overrides.
     """
     from models import db
-    from models.employee import Employee
+    from models.employee import Employee, EmployeeVerificationPreference
 
     try:
         changed = False
         for emp_id, priv in _EMPLOYEE_PRIVATE_CONTACTS.items():
+            consented_public = bool(priv.get('public_consent_granted', False))
+
+            pref = EmployeeVerificationPreference.query.filter_by(employee_id=emp_id).first()
+            pref_existed = (pref is not None)
+            if not pref_existed and consented_public:
+                pref = EmployeeVerificationPreference(
+                    employee_id=emp_id,
+                    show_mobile_publicly=True,
+                    show_blood_group_publicly=True,
+                )
+                db.session.add(pref)
+                changed = True
+
             db_emp = Employee.query.filter_by(employee_id=emp_id).first()
             if not db_emp:
                 continue
@@ -350,6 +364,13 @@ def sync_existing_employee_personal_fields():
             if db_emp.blood_group != priv['blood_group']:
                 db_emp.blood_group = priv['blood_group']
                 changed = True
+            if not pref_existed and consented_public:
+                if not db_emp.show_mobile_publicly:
+                    db_emp.show_mobile_publicly = True
+                    changed = True
+                if not db_emp.show_blood_group_publicly:
+                    db_emp.show_blood_group_publicly = True
+                    changed = True
 
         if changed:
             db.session.commit()
@@ -444,8 +465,8 @@ def build_employee_verification_context(employee_id, app_root_path, configured_d
     private_defaults = _EMPLOYEE_PRIVATE_CONTACTS.get(employee['id'], {})
     resolved_mobile = private_defaults.get('mobile_number')
     resolved_blood_group = private_defaults.get('blood_group')
-    show_mobile_publicly = False
-    show_blood_group_publicly = False
+    show_mobile_publicly = bool(private_defaults.get('public_consent_granted', False))
+    show_blood_group_publicly = bool(private_defaults.get('public_consent_granted', False))
 
     designation = None
     department = None
