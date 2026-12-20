@@ -347,15 +347,29 @@ def create_app(config_name=None):
 
             if 'employees' in inspector.get_table_names():
                 emp_cols = [c['name'] for c in inspector.get_columns('employees')]
-                if 'temp_password_encrypted' not in emp_cols:
-                    with db.engine.connect() as conn:
+                bool_false = "0" if dialect_is_sqlite else "FALSE"
+                with db.engine.connect() as conn:
+                    if 'temp_password_encrypted' not in emp_cols:
                         conn.execute(text("ALTER TABLE employees ADD COLUMN temp_password_encrypted VARCHAR(500)"))
-                        conn.commit()
-                if 'temporary_password_active' not in emp_cols:
-                    with db.engine.connect() as conn:
+                    if 'temporary_password_active' not in emp_cols:
                         conn.execute(text("ALTER TABLE employees ADD COLUMN temporary_password_active BOOLEAN DEFAULT TRUE NOT NULL"))
                         conn.execute(text("UPDATE employees SET temporary_password_active = FALSE WHERE temp_password_encrypted IS NULL"))
-                        conn.commit()
+                    if 'mobile_number' not in emp_cols:
+                        conn.execute(text("ALTER TABLE employees ADD COLUMN mobile_number VARCHAR(30)"))
+                    if 'blood_group' not in emp_cols:
+                        conn.execute(text("ALTER TABLE employees ADD COLUMN blood_group VARCHAR(10)"))
+                    if 'show_mobile_publicly' not in emp_cols:
+                        conn.execute(text(f"ALTER TABLE employees ADD COLUMN show_mobile_publicly BOOLEAN DEFAULT {bool_false} NOT NULL"))
+                    if 'show_blood_group_publicly' not in emp_cols:
+                        conn.execute(text(f"ALTER TABLE employees ADD COLUMN show_blood_group_publicly BOOLEAN DEFAULT {bool_false} NOT NULL"))
+                    conn.commit()
+
+                # Safely update mobile_number & blood_group on any existing Employee DB rows (never creating duplicates)
+                try:
+                    from services.employee_verification_service import sync_existing_employee_personal_fields
+                    sync_existing_employee_personal_fields()
+                except Exception as sync_emp_err:
+                    logger.warning(f"Note on employee verification DB sync: {sync_emp_err}")
 
             # Ensure users table has OAuth & profile columns
             if 'users' in inspector.get_table_names():

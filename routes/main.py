@@ -1853,6 +1853,7 @@ def _render_employee_verification(employee_id):
         employee_id,
         current_app.root_path,
         configured_dir=current_app.config.get('EMPLOYEE_VERIFICATION_DIR'),
+        viewer_user=current_user,
     )
     if not context:
         abort(404)
@@ -1873,11 +1874,47 @@ def _render_employee_verification(employee_id):
             doc_info=doc_info,
             file_url=file_url,
             is_verified=is_verified,
+            is_authorized_viewer=context.get('is_authorized_viewer', False),
+            can_view_mobile=context.get('can_view_mobile', False),
+            can_view_blood_group=context.get('can_view_blood_group', False),
             authenticity_checks=context.get('authenticity_checks', []),
         ),
         status_code,
     )
     return _apply_no_cache_headers(resp)
+
+
+@main_bp.route('/employee-verification/<string:employee_id>/privacy', methods=['POST'])
+def update_employee_verification_privacy(employee_id):
+    """Allows the authenticated employee or an admin to configure public disclosure of mobile/blood group."""
+    from services.employee_verification_service import (
+        get_employee_by_id,
+        is_authorized_employee_viewer,
+        update_employee_privacy_preferences,
+    )
+
+    employee = get_employee_by_id(employee_id)
+    if not employee:
+        abort(404)
+
+    if not current_user.is_authenticated:
+        flash('Please sign in as the employee or administrator to update privacy settings.', 'warning')
+        return redirect(url_for('auth.login', next=employee['route']))
+
+    if not is_authorized_employee_viewer(employee, current_user):
+        abort(403)
+
+    show_mobile = request.form.get('show_mobile_publicly') in ('1', 'true', 'on', 'yes')
+    show_blood = request.form.get('show_blood_group_publicly') in ('1', 'true', 'on', 'yes')
+
+    update_employee_privacy_preferences(
+        employee['id'],
+        show_mobile_publicly=show_mobile,
+        show_blood_group_publicly=show_blood,
+        updated_by_user_id=getattr(current_user, 'id', None),
+    )
+    flash('Verification disclosure preferences updated successfully.', 'success')
+    return redirect(employee['route'])
 
 
 @main_bp.route('/rohit-AM2008', methods=['GET'], strict_slashes=False)

@@ -270,6 +270,9 @@
     letter-spacing: 0.06em;
     color: #64748b;
     margin-bottom: 0.25rem;
+    display: flex;
+    align-items: center;
+    gap: 5px;
   }
   .ev-info-value {
     font-size: 0.92rem;
@@ -294,6 +297,97 @@
     gap: 5px;
     color: #059669;
     font-weight: 700;
+  }
+  .ev-blood-wrap {
+    display: inline-flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .ev-blood-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 0.14rem 0.6rem;
+    border-radius: 9999px;
+    background: #fff1f2;
+    border: 1px solid #fecdd3;
+    color: #be123c;
+    font-size: 0.82rem;
+    font-weight: 800;
+    letter-spacing: 0.02em;
+  }
+  .ev-self-reported-note {
+    font-size: 0.7rem;
+    font-weight: 500;
+    color: #64748b;
+  }
+  .ev-private-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    font-size: 0.78rem;
+    font-weight: 600;
+    color: #475569;
+    background: #f1f5f9;
+    border: 1px solid #cbd5e1;
+    padding: 0.18rem 0.55rem;
+    border-radius: 6px;
+  }
+  .ev-vis-chip {
+    display: inline-flex;
+    align-items: center;
+    font-size: 0.64rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    padding: 0.1rem 0.4rem;
+    border-radius: 9999px;
+    margin-left: auto;
+  }
+  .ev-vis-chip.is-public {
+    background: #ecfdf5;
+    color: #059669;
+    border: 1px solid #a7f3d0;
+  }
+  .ev-vis-chip.is-private {
+    background: #f1f5f9;
+    color: #475569;
+    border: 1px solid #cbd5e1;
+  }
+  .ev-privacy-bar {
+    border-top: 1px solid #e2e8f0;
+    background: #f8fafc;
+    padding: 1rem 1.75rem;
+  }
+  .ev-privacy-form {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.85rem 1.25rem;
+  }
+  .ev-privacy-checks {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.75rem 1.25rem;
+  }
+  .ev-privacy-toggle {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    font-size: 0.8rem;
+    font-weight: 600;
+    color: #1e293b;
+    cursor: pointer;
+    user-select: none;
+  }
+  .ev-privacy-toggle input {
+    accent-color: #059669;
+    width: 15px;
+    height: 15px;
+    cursor: pointer;
   }
 
   /* Authenticity & Verification Details Panels */
@@ -628,10 +722,49 @@
                   <div class="ev-info-value">{{ employee.company }}</div>
                 </div>
 
-                <div class="ev-info-cell">
-                  <div class="ev-info-label">Official Email</div>
+                <div class="ev-info-cell full-span">
+                  <div class="ev-info-label">{{ icon('mail', size=12, color='#059669') }} <span>Official Email</span></div>
                   <div class="ev-info-value">
                     <a href="mailto:{{ employee.email }}">{{ employee.email }}</a>
+                  </div>
+                </div>
+
+                <div class="ev-info-cell">
+                  <div class="ev-info-label">
+                    {{ icon('phone', size=12, color='#059669') }} <span>Mobile Number</span>
+                    {% if is_authorized_viewer %}
+                      <span class="ev-vis-chip {{ 'is-public' if employee.show_mobile_publicly else 'is-private' }}">
+                        {{ 'Public' if employee.show_mobile_publicly else 'Private' }}
+                      </span>
+                    {% endif %}
+                  </div>
+                  <div class="ev-info-value">
+                    {% if can_view_mobile and employee.mobile_number %}
+                      <span>{{ employee.mobile_number }}</span>
+                    {% else %}
+                      <span class="ev-private-pill">{{ icon('lock', size=12, color='#64748b') }} Private (Authorized Access Only)</span>
+                    {% endif %}
+                  </div>
+                </div>
+
+                <div class="ev-info-cell">
+                  <div class="ev-info-label">
+                    {{ icon('droplet', size=12, color='#be123c') }} <span>Blood Group</span>
+                    {% if is_authorized_viewer %}
+                      <span class="ev-vis-chip {{ 'is-public' if employee.show_blood_group_publicly else 'is-private' }}">
+                        {{ 'Public' if employee.show_blood_group_publicly else 'Private' }}
+                      </span>
+                    {% endif %}
+                  </div>
+                  <div class="ev-info-value">
+                    {% if can_view_blood_group and employee.blood_group %}
+                      <span class="ev-blood-wrap">
+                        <span class="ev-blood-badge">{{ icon('droplet', size=11, color='#be123c') }} {{ employee.blood_group }}</span>
+                        <span class="ev-self-reported-note">Employee-provided</span>
+                      </span>
+                    {% else %}
+                      <span class="ev-private-pill">{{ icon('lock', size=12, color='#64748b') }} Private (Authorized Access Only)</span>
+                    {% endif %}
                   </div>
                 </div>
 
@@ -656,8 +789,8 @@
                 </div>
                 {% endif %}
 
-                <div class="ev-info-cell {{ 'full-span' if not employee.separate_status_fields else '' }}">
-                  <div class="ev-info-label">Company Website</div>
+                <div class="ev-info-cell {{ 'full-span' if not (employee.designation or employee.department or employee.date_of_joining) else '' }}">
+                  <div class="ev-info-label">{{ icon('globe', size=12, color='#059669') }} <span>Company Website</span></div>
                   <div class="ev-info-value">
                     <a href="{{ employee.website }}" target="_blank" rel="noopener noreferrer">{{ employee.website }}</a>
                   </div>
@@ -708,6 +841,31 @@
                 {% endfor %}
               </ul>
             </div>
+          </div>
+          {% endif %}
+
+          {% if is_authorized_viewer %}
+          <!-- Authorized Employee/Admin Privacy Controls -->
+          <div class="ev-privacy-bar">
+            <form method="POST" action="{{ url_for('main.update_employee_verification_privacy', employee_id=employee.id) }}" class="ev-privacy-form">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token() }}" />
+              <div class="ev-privacy-checks">
+                <span style="font-size: 0.72rem; font-weight: 800; text-transform: uppercase; letter-spacing: 0.05em; color: #0f172a; display: inline-flex; align-items: center; gap: 5px;">
+                  {{ icon('lock', size=13, color='#059669') }} Public QR Visibility:
+                </span>
+                <label class="ev-privacy-toggle">
+                  <input type="checkbox" name="show_mobile_publicly" value="1" {{ 'checked' if employee.show_mobile_publicly else '' }} />
+                  <span>Show Mobile Number</span>
+                </label>
+                <label class="ev-privacy-toggle">
+                  <input type="checkbox" name="show_blood_group_publicly" value="1" {{ 'checked' if employee.show_blood_group_publicly else '' }} />
+                  <span>Show Blood Group</span>
+                </label>
+              </div>
+              <button type="submit" class="btn btn-outline btn-sm" style="font-size: 0.78rem; padding: 0.35rem 0.8rem;">
+                Save Privacy Settings
+              </button>
+            </form>
           </div>
           {% endif %}
 

@@ -22,6 +22,7 @@ class EmployeeIdVerificationTestCase(unittest.TestCase):
         self.app = create_app('testing')
         self.app.config['TESTING'] = True
         self.app.config['WTF_CSRF_ENABLED'] = False
+        self.app.config['SESSION_COOKIE_DOMAIN'] = None
         self.client = self.app.test_client()
         self.temp_dirs = []
 
@@ -44,7 +45,7 @@ class EmployeeIdVerificationTestCase(unittest.TestCase):
         """All 4 employee verification URLs render HTTP 200 publicly with sample.png inline."""
         cases = [
             ('/rohit-AM2008', 'AM2008', 'ROHIT R'),
-            ('/praveen-AM0907', 'AM0907', 'PRAVEEN'),
+            ('/praveen-AM0907', 'AM0907', 'PRAVEEN R'),
             ('/bharath-babu-AM0503', 'AM0503', 'BHARATH BABU N'),
             ('/sathish-kumar-AM1405', 'AM1405', 'SATHISH KUMAR'),
         ]
@@ -230,7 +231,10 @@ class EmployeeIdVerificationTestCase(unittest.TestCase):
         self.assertIn('https://www.antimatrix.co.in', html)
         self.assertIn('https://www.antimatrix.co.in/bharath-babu-AM0503', html)
         self.assertIn('VERIFIED ID', html)
-        self.assertIn('Active / Verified', html)
+        self.assertIn('Employment Status', html)
+        self.assertIn('ACTIVE', html)
+        self.assertIn('Verification Status', html)
+        self.assertIn('VERIFIED', html)
         self.assertIn('qr_AM0503.svg', html)
 
         # No placeholder or dev instructions
@@ -334,7 +338,7 @@ class EmployeeIdVerificationTestCase(unittest.TestCase):
         html = res.data.decode('utf-8')
 
         # Core fields
-        self.assertIn('PRAVEEN', html)
+        self.assertIn('PRAVEEN R', html)
         self.assertIn('AM0907', html)
         self.assertIn('praveen@antimatrix.co.in', html)
         self.assertIn('Anti-Matrix', html)
@@ -445,6 +449,139 @@ class EmployeeIdVerificationTestCase(unittest.TestCase):
                 self.assertIn('Verification Document Unavailable', blocked_html)
             finally:
                 db.session.delete(emp_rec)
+                db.session.commit()
+
+    def test_12_personal_fields_privacy_and_authorized_visibility_all_four_employees(self):
+        """Mobile Number & Blood Group are withheld publicly by default and visible accurately only to authorized viewers."""
+        from models.user import User
+
+        expected = [
+            ('AM0503', '/bharath-babu-AM0503', 'bharath@antimatrix.co.in', '+91 7401592018', 'O+'),
+            ('AM1405', '/sathish-kumar-AM1405', 'satishkumar@antimatrix.co.in', '+91 8608849130', 'O+'),
+            ('AM0907', '/praveen-AM0907', 'praveen@antimatrix.co.in', '+91 88254 18639', 'B+'),
+            ('AM2008', '/rohit-AM2008', 'rohit@antimatrix.co.in', '+91 94980 50929', 'O+'),
+        ]
+        all_mobiles = [item[3] for item in expected]
+
+        # 1. Anonymous public QR visitors MUST NOT receive any private mobile or blood group in HTML
+        for emp_id, route, email, mobile, blood in expected:
+            with self.subTest(mode='public', emp_id=emp_id):
+                res = self.client.get(route)
+                self.assertEqual(res.status_code, 200)
+                html = res.data.decode('utf-8')
+                self.assertIn(email, html)
+                self.assertIn('Private (Authorized Access Only)', html)
+                self.assertNotIn('<form class="ev-privacy-bar"', html)
+                self.assertNotIn('Public QR Visibility:', html)
+                for m in all_mobiles:
+                    self.assertNotIn(m, html)
+                self.assertNotIn('Employee-provided', html)
+
+        # 2. Authorized Admin sees exact employee-specific mobile and blood group (no cross-employee leakage)
+        with self.app.app_context():
+            admin_user = User(name='Admin Tester', email='verify-admin@antimatrix.co.in', role='admin')
+            admin_user.set_password('AdminPass123!')
+            unrelated_user = User(name='Random Member', email='random-member@example.com', role='member')
+            unrelated_user.set_password('MemberPass123!')
+            db.session.add_all([admin_user, unrelated_user])
+            db.session.commit()
+            admin_id = admin_user.id
+            unrelated_id = unrelated_user.id
+
+        try:
+            # Unrelated authenticated member is blocked from private values
+            with self.client.session_transaction() as sess:
+                sess['_user_id'] = str(unrelated_id)
+                sess['_fresh'] = True
+            res_unrel = self.client.get('/bharath-babu-AM0503')
+            self.assertEqual(res_unrel.status_code, 200)
+            html_unrel = res_unrel.data.decode('utf-8')
+            self.assertNotIn('+91 7401592018', html_unrel)
+            self.assertIn('Private (Authorized Access Only)', html_unrel)
+
+            # Admin sees exact mapped mobile & blood group for each of the 4 employees
+            with self.client.session_transaction() as sess:
+                sess['_user_id'] = str(admin_id)
+                sess['_fresh'] = True
+            for emp_id, route, email, mobile, blood in expected:
+                with self.subTest(mode='admin', emp_id=emp_id):
+                    res_admin = self.client.get(route)
+                    self.assertEqual(res_admin.status_code, 200)
+                    html_admin = res_admin.data.decode('utf-8')
+                    self.assertIn(mobile, html_admin)
+                    self.assertIn(blood, html_admin)
+                    self.assertIn('Employee-provided', html_admin)
+                    self.assertIn('Public QR Visibility:', html_admin)
+                    for other_mobile in all_mobiles:
+                        if other_mobile != mobile:
+                            self.assertNotIn(other_mobile, html_admin)
+        finally:
+            with self.app.app_context():
+                User.query.filter(User.id.in_([admin_id, unrelated_id])).delete(synchronize_session=False)
+                db.session.commit()
+
+    def test_13_privacy_toggle_authorization_and_db_record_sync(self):
+        """Configurable public visibility toggles respect employee/admin authorization and Employee DB fields sync cleanly."""
+        from models.employee import Employee, EmployeeVerificationPreference
+        from models.user import User
+        from services.employee_verification_service import sync_existing_employee_personal_fields
+
+        with self.app.app_context():
+            owner_user = User(name='Praveen R', email='praveen@antimatrix.co.in', role='member')
+            owner_user.set_password('OwnerPass123!')
+            other_user = User(name='Stranger', email='stranger@example.com', role='member')
+            other_user.set_password('OtherPass123!')
+            emp_db = Employee(employee_id='AM0907', account_status='active')
+            emp_db.set_password('EmpPass123!')
+            db.session.add_all([owner_user, other_user, emp_db])
+            db.session.commit()
+            owner_id = owner_user.id
+            other_id = other_user.id
+
+            # Verify sync updates existing Employee record without duplicating
+            sync_existing_employee_personal_fields()
+            refreshed = Employee.query.filter_by(employee_id='AM0907').all()
+            self.assertEqual(len(refreshed), 1)
+            self.assertEqual(refreshed[0].mobile_number, '+91 88254 18639')
+            self.assertEqual(refreshed[0].blood_group, 'B+')
+            self.assertFalse(refreshed[0].show_mobile_publicly)
+            self.assertFalse(refreshed[0].show_blood_group_publicly)
+
+        try:
+            # Unauthorized user cannot toggle privacy (403)
+            with self.client.session_transaction() as sess:
+                sess['_user_id'] = str(other_id)
+                sess['_fresh'] = True
+            forbidden = self.client.post('/employee-verification/AM0907/privacy', data={
+                'show_mobile_publicly': '1',
+                'show_blood_group_publicly': '1',
+            })
+            self.assertEqual(forbidden.status_code, 403)
+
+            # Owning employee enables mobile publicly while keeping blood group private
+            with self.client.session_transaction() as sess:
+                sess['_user_id'] = str(owner_id)
+                sess['_fresh'] = True
+            ok_post = self.client.post('/employee-verification/AM0907/privacy', data={
+                'show_mobile_publicly': '1',
+            }, follow_redirects=False)
+            self.assertEqual(ok_post.status_code, 302)
+            self.assertIn('/praveen-AM0907', ok_post.location)
+
+            # Log out -> public QR page now shows mobile ONLY, blood group remains private
+            with self.client.session_transaction() as sess:
+                sess.clear()
+            pub_res = self.client.get('/praveen-AM0907')
+            self.assertEqual(pub_res.status_code, 200)
+            pub_html = pub_res.data.decode('utf-8')
+            self.assertIn('+91 88254 18639', pub_html)
+            self.assertNotIn('Employee-provided', pub_html)
+            self.assertIn('Private (Authorized Access Only)', pub_html)
+        finally:
+            with self.app.app_context():
+                EmployeeVerificationPreference.query.filter_by(employee_id='AM0907').delete()
+                Employee.query.filter_by(employee_id='AM0907').delete()
+                User.query.filter(User.id.in_([owner_id, other_id])).delete(synchronize_session=False)
                 db.session.commit()
 
 

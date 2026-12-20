@@ -35,6 +35,10 @@ class Employee(db.Model):
     temp_password_encrypted = db.Column(db.String(500), nullable=True)  # Securely retained for Admin Portal display until password reset
     temporary_password_active = db.Column(db.Boolean, default=True, nullable=False)
     account_status = db.Column(db.String(30), default='active', nullable=False)
+    mobile_number = db.Column(db.String(30), nullable=True)
+    blood_group = db.Column(db.String(10), nullable=True)
+    show_mobile_publicly = db.Column(db.Boolean, default=False, nullable=False)
+    show_blood_group_publicly = db.Column(db.Boolean, default=False, nullable=False)
     created_at = db.Column(db.DateTime, default=lambda: datetime.now(timezone.utc), nullable=False)
     updated_at = db.Column(
         db.DateTime,
@@ -222,9 +226,34 @@ class Employee(db.Model):
             'job_title': self.job.title if self.job else None,
             'duration': self.application.duration_display if self.application else None,
             'account_status': self.account_status,
+            'show_mobile_publicly': bool(self.show_mobile_publicly),
+            'show_blood_group_publicly': bool(self.show_blood_group_publicly),
             'temporary_password_active': self.is_temporary_password_active,
             'created_at': self.created_at.isoformat() if self.created_at else None
         }
 
     def __repr__(self):
         return f"<Employee id={self.id} employee_id='{self.employee_id}' app_id={self.application_id} status='{self.account_status}'>"
+
+
+class EmployeeVerificationPreference(db.Model):
+    """Stores configurable public disclosure settings for verified employee ID cards."""
+    __tablename__ = 'employee_verification_preferences'
+
+    id = db.Column(db.Integer, primary_key=True)
+    employee_id = db.Column(db.String(20), unique=True, nullable=False, index=True)
+    show_mobile_publicly = db.Column(db.Boolean, default=False, nullable=False)
+    show_blood_group_publicly = db.Column(db.Boolean, default=False, nullable=False)
+    updated_by_user_id = db.Column(db.Integer, nullable=True)
+    updated_at = db.Column(
+        db.DateTime,
+        default=lambda: datetime.now(timezone.utc),
+        onupdate=lambda: datetime.now(timezone.utc),
+        nullable=False
+    )
+
+    def __repr__(self):
+        return (
+            f"<EmployeeVerificationPreference employee_id='{self.employee_id}' "
+            f"mobile={self.show_mobile_publicly} blood={self.show_blood_group_publicly}>"
+        )

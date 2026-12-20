@@ -5,7 +5,7 @@ db = SQLAlchemy()
 from .user import User
 from .contact import ContactInquiry
 from .job import JobPosting, JobApplication, Payment
-from .employee import Employee
+from .employee import Employee, EmployeeVerificationPreference
 from .employee_onboarding_credential import EmployeeOnboardingCredential
 from .document import DocumentTemplate, EmailTemplate, EmailTemplateMapping, EmployeeDocument, EmailLog
 from .money_transaction import MoneyTransaction
@@ -19,7 +19,7 @@ OfferLetterTemplate = DocumentTemplate
 
 __all__ = [
     'db', 'User', 'ContactInquiry', 'JobPosting', 'JobApplication',
-    'Payment', 'Employee', 'EmployeeOnboardingCredential', 'DocumentTemplate', 'OfferLetterTemplate', 'EmailTemplate', 'EmailTemplateMapping', 'EmployeeDocument', 'EmailLog',
+    'Payment', 'Employee', 'EmployeeVerificationPreference', 'EmployeeOnboardingCredential', 'DocumentTemplate', 'OfferLetterTemplate', 'EmailTemplate', 'EmailTemplateMapping', 'EmployeeDocument', 'EmailLog',
     'MoneyTransaction', 'Partner', 'PartnerEarningsRecord', 'InternshipBenefit', 'EmailVerificationOTP'
 ]
 
