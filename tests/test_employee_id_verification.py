@@ -46,7 +46,7 @@ class EmployeeIdVerificationTestCase(unittest.TestCase):
             ('/rohit-AM2008', 'AM2008', 'ROHIT R'),
             ('/praveen-AM0907', 'AM0907', 'PRAVEEN'),
             ('/bharath-babu-AM0503', 'AM0503', 'BHARATH BABU N'),
-            ('/sathish-kumar-AM1405', 'AM1405', 'SATHISH KUMAR D'),
+            ('/sathish-kumar-AM1405', 'AM1405', 'SATHISH KUMAR'),
         ]
         for route, emp_id, emp_name in cases:
             with self.subTest(route=route):
@@ -379,6 +379,66 @@ class EmployeeIdVerificationTestCase(unittest.TestCase):
             db.session.commit()
             try:
                 blocked_res = self.client.get('/praveen-AM0907')
+                self.assertEqual(blocked_res.status_code, 404)
+                blocked_html = blocked_res.data.decode('utf-8')
+                self.assertNotIn('VERIFIED ID', blocked_html)
+                self.assertIn('Verification Document Unavailable', blocked_html)
+            finally:
+                db.session.delete(emp_rec)
+                db.session.commit()
+
+    def test_11_satish_kumar_am1405_corporate_card_qr_checks_and_db_enrichment(self):
+        """AM1405 renders corporate verification card, real portrait, QR SVG, authenticity checks, and DB validation."""
+        res = self.client.get('/sathish-kumar-AM1405')
+        self.assertEqual(res.status_code, 200)
+        html = res.data.decode('utf-8')
+
+        # Core fields
+        self.assertIn('SATHISH KUMAR', html)
+        self.assertIn('AM1405', html)
+        self.assertIn('satishkumar@antimatrix.co.in', html)
+        self.assertIn('Anti-Matrix', html)
+        self.assertIn('https://www.antimatrix.co.in', html)
+        self.assertIn('https://www.antimatrix.co.in/sathish-kumar-AM1405', html)
+        self.assertIn('AM-VER-AM1405', html)
+        self.assertIn('VERIFIED ID', html)
+        self.assertIn('Employment Status', html)
+        self.assertIn('ACTIVE', html)
+        self.assertIn('Verification Status', html)
+        self.assertIn('VERIFIED', html)
+        self.assertIn('qr_AM1405.svg', html)
+
+        # Authenticity checklist
+        self.assertIn('Employee record successfully verified', html)
+        self.assertIn('Employee ID matches company records', html)
+        self.assertIn('Official email associated with employee record', html)
+        self.assertIn('Employee photograph associated with the record', html)
+
+        # Zero placeholders
+        self.assertNotIn('SAMPLE VERIFICATION PLACEHOLDER', html)
+        self.assertNotIn('Replace file in employee_verification/AM1405/ to update', html)
+        self.assertNotIn('Generic placeholder document', html)
+
+        # Assets load cleanly
+        qr_res = self.client.get('/static/images/qr_AM1405.svg')
+        self.assertEqual(qr_res.status_code, 200)
+        self.assertIn(b'<svg', qr_res.data)
+        qr_res.close()
+
+        img_res = self.client.get('/employee-verification/AM1405/file')
+        self.assertEqual(img_res.status_code, 200)
+        self.assertGreater(len(img_res.data), 100000)
+        img_res.close()
+
+        # Inactive DB record blocks VERIFIED badge
+        from models.employee import Employee
+        with self.app.app_context():
+            emp_rec = Employee(employee_id='AM1405', account_status='inactive')
+            emp_rec.set_password('TestPass123!')
+            db.session.add(emp_rec)
+            db.session.commit()
+            try:
+                blocked_res = self.client.get('/sathish-kumar-AM1405')
                 self.assertEqual(blocked_res.status_code, 404)
                 blocked_html = blocked_res.data.decode('utf-8')
                 self.assertNotIn('VERIFIED ID', blocked_html)

@@ -56,7 +56,21 @@ VERIFIED_EMPLOYEES = OrderedDict([
         'qr_svg_path': 'images/qr_AM0503.svg',
         'use_corporate_card': True,
     }),
-    ('AM1405', {'id': 'AM1405', 'name': 'SATHISH KUMAR D', 'route': '/sathish-kumar-AM1405'}),
+    ('AM1405', {
+        'id': 'AM1405',
+        'name': 'SATHISH KUMAR',
+        'email': 'satishkumar@antimatrix.co.in',
+        'company': 'Anti-Matrix',
+        'website': 'https://www.antimatrix.co.in',
+        'route': '/sathish-kumar-AM1405',
+        'canonical_url': 'https://www.antimatrix.co.in/sathish-kumar-AM1405',
+        'qr_svg_path': 'images/qr_AM1405.svg',
+        'verification_ref': 'AM-VER-AM1405',
+        'photo_aspect': '401 / 519',
+        'use_corporate_card': True,
+        'separate_status_fields': True,
+        'show_authenticity_checks': True,
+    }),
 ])
 
 SUPPORTED_VERIFICATION_EXTENSIONS = {
