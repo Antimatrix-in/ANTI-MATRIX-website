@@ -49,7 +49,9 @@ def create_app(config_name=None):
 
     # Exempt Cashfree webhook and contact API endpoints from CSRF
     from routes.main import cashfree_webhook
+    from routes.internship_payment import internship_cashfree_webhook
     csrf.exempt(cashfree_webhook)
+    csrf.exempt(internship_cashfree_webhook)
     csrf.exempt(contact_bp)
 
     login_manager.login_view = 'auth.login'

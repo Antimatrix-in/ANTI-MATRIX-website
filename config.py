@@ -369,6 +369,16 @@ class Config:
     # Application Public URL (used for OAuth redirects & notifications)
     APP_URL = os.environ.get('APP_URL', 'http://localhost:5000').rstrip('/')
 
+    # Two-Application External Internship Completion Payment Architecture
+    INTERNSHIP_PORTAL_URL = os.environ.get('INTERNSHIP_PORTAL_URL', 'https://intern.antimatrix.co.in').rstrip('/')
+    EXTERNAL_PAYMENT_SECRET = os.environ.get('EXTERNAL_PAYMENT_SECRET', 'antimatrix-ext-pay-secret-2026-production-v1').strip()
+    COMPLETION_FEE_1_MONTH = float(os.environ.get('COMPLETION_FEE_1_MONTH', '1.0'))
+    COMPLETION_FEE_3_MONTH = float(os.environ.get('COMPLETION_FEE_3_MONTH', '1.0'))
+    INTERNSHIP_RETURN_ALLOWLIST = [
+        'https://intern.antimatrix.co.in/documents',
+        'https://intern.antimatrix.co.in/payment/return',
+    ]
+
     # Google OAuth 2.0 Settings
     GOOGLE_CLIENT_ID = os.environ.get('GOOGLE_CLIENT_ID', '').strip()
     GOOGLE_CLIENT_SECRET = os.environ.get('GOOGLE_CLIENT_SECRET', '').strip()

@@ -1,0 +1,127 @@
+{% extends 'base.html' %}
+{% from 'components/icons.html' import icon %}
+
+{% block title %}{{ title }} | Anti-Matrix{% endblock %}
+
+{% block extra_head %}
+<meta name="csrf-token" content="{{ csrf_token() }}">
+{% endblock %}
+
+{% block content %}
+<section class="section" style="min-height: 78vh; display: flex; align-items: center; justify-content: center;">
+  <div class="container" style="max-width: 600px;">
+    <div class="card" style="padding: var(--space-2xl); text-align: center; border-color: {% if outcome == 'sync_pending' %}rgba(245, 158, 11, 0.4){% elif outcome == 'pending' %}rgba(59, 130, 246, 0.4){% else %}rgba(239, 68, 68, 0.4){% endif %};">
+
+      <div style="margin-bottom: var(--space-md);">
+        {% if outcome == 'sync_pending' %}
+          <span class="badge" style="background: rgba(245, 158, 11, 0.15); color: #FBBF24; border-color: rgba(245, 158, 11, 0.35);">
+            {{ icon('refresh-cw', size=12) }} Sync Pending
+          </span>
+        {% elif outcome == 'pending' %}
+          <span class="badge" style="background: rgba(59, 130, 246, 0.15); color: #60A5FA; border-color: rgba(59, 130, 246, 0.35);">
+            {{ icon('clock', size=12) }} Verification Pending
+          </span>
+        {% else %}
+          <span class="badge" style="background: rgba(239, 68, 68, 0.15); color: #F87171; border-color: rgba(239, 68, 68, 0.35);">
+            {{ icon('alert-circle', size=12) }} Payment Incomplete
+          </span>
+        {% endif %}
+      </div>
+
+      <h1 style="font-size: 1.65rem; font-weight: 800; color: var(--color-white); margin-bottom: var(--space-sm);">
+        {{ title }}
+      </h1>
+      <p style="color: var(--color-text-dim); font-size: 0.94rem; line-height: 1.6; margin-bottom: var(--space-xl);">
+        {{ message }}
+      </p>
+
+      {% if record %}
+      <div style="background: rgba(0, 0, 0, 0.3); border: 1px solid var(--color-border); border-radius: var(--radius-md); padding: var(--space-md); margin-bottom: var(--space-xl); text-align: left; font-size: 0.85rem;">
+        <div style="display: flex; justify-content: space-between; margin-bottom: 0.35rem;">
+          <span style="color: var(--color-text-dim);">Reference</span>
+          <code>{{ record.reference_id }}</code>
+        </div>
+        {% if record.cashfree_order_id %}
+        <div style="display: flex; justify-content: space-between; margin-bottom: 0.35rem;">
+          <span style="color: var(--color-text-dim);">Cashfree Order ID</span>
+          <code>{{ record.cashfree_order_id }}</code>
+        </div>
+        {% endif %}
+        <div style="display: flex; justify-content: space-between;">
+          <span style="color: var(--color-text-dim);">Amount</span>
+          <strong>₹{{ "%.2f"|format(record.amount) }} {{ record.currency }}</strong>
+        </div>
+      </div>
+      {% endif %}
+
+      <div id="reconcile-status" style="display: none; margin-bottom: var(--space-md); padding: 0.75rem; border-radius: 6px; font-size: 0.88rem;"></div>
+
+      <div style="display: flex; flex-direction: column; gap: 0.75rem;">
+        {% if allow_reconcile and record %}
+        <button type="button" id="reconcile-btn" class="btn btn-primary btn-lg" style="width: 100%; justify-content: center;">
+          {{ icon('refresh-cw', size=16) }} Verify & Unlock Documents
+        </button>
+        {% endif %}
+
+        {% if allow_retry_pay and record and record.handoff_token %}
+        <a href="{{ url_for('main.internship_payment_checkout', token=record.handoff_token, ref=record.reference_id) }}" class="btn btn-outline" style="width: 100%; justify-content: center;">
+          Try Payment Again
+        </a>
+        {% endif %}
+
+        <a href="{{ portal_documents_url }}" class="btn btn-ghost" style="width: 100%; justify-content: center;">
+          Return to Internship Portal
+        </a>
+      </div>
+    </div>
+  </div>
+</section>
+{% endblock %}
+
+{% block scripts %}
+{% if allow_reconcile and record %}
+<script>
+document.getElementById('reconcile-btn')?.addEventListener('click', async function () {
+  const btn = this;
+  const box = document.getElementById('reconcile-status');
+  const csrfToken = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '';
+  btn.disabled = true;
+  btn.textContent = 'Checking Payment Status...';
+  try {
+    const resp = await fetch("{{ url_for('main.internship_payment_reconcile') }}", {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-CSRFToken': csrfToken
+      },
+      body: JSON.stringify({
+        order_id: "{{ record.cashfree_order_id or '' }}",
+        ref: "{{ record.reference_id }}"
+      })
+    });
+    const data = await resp.json();
+    if (data.success && data.redirect_url) {
+      window.location.href = data.redirect_url;
+      return;
+    }
+    if (box) {
+      box.style.display = 'block';
+      box.style.background = 'rgba(239, 68, 68, 0.12)';
+      box.style.color = '#fca5a5';
+      box.textContent = data.error || 'Payment is not yet confirmed as paid.';
+    }
+  } catch (err) {
+    if (box) {
+      box.style.display = 'block';
+      box.style.background = 'rgba(239, 68, 68, 0.12)';
+      box.style.color = '#fca5a5';
+      box.textContent = 'Network error while verifying status.';
+    }
+  } finally {
+    btn.disabled = false;
+    btn.textContent = 'Verify & Unlock Documents';
+  }
+});
+</script>
+{% endif %}
+{% endblock %}

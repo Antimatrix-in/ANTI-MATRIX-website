@@ -1,0 +1,625 @@
+import base64
+import hashlib
+import hmac
+import json
+import logging
+import re
+import time
+import uuid
+from datetime import datetime, timezone
+
+import requests
+from flask import current_app
+
+from models import db, InternshipExternalPayment
+from services.cashfree_service import CashfreeService
+
+logger = logging.getLogger('anti_matrix.internship_payment')
+
+_TABLE_INITIALIZED = False
+
+
+class InternshipPaymentService:
+    """
+    Handles the Anti-Matrix main-domain (antimatrix.co.in) Cashfree checkout,
+    server-side verification, webhook processing, and signed server-to-server
+    confirmation back to the Internship Portal (intern.antimatrix.co.in).
+    """
+
+    DEFAULT_RETURN_URL = 'https://intern.antimatrix.co.in/documents'
+
+    @classmethod
+    def ensure_table(cls):
+        """Safely ensure internship_external_payments table exists without disturbing existing tables."""
+        global _TABLE_INITIALIZED
+        try:
+            InternshipExternalPayment.__table__.create(bind=db.engine, checkfirst=True)
+            _TABLE_INITIALIZED = True
+        except Exception as e:
+            logger.warning(f"Table ensure notice for internship_external_payments: {e}")
+
+    @classmethod
+    def handles_order(cls, order_id: str) -> bool:
+        if not order_id:
+            return False
+        if str(order_id).startswith('AM_INT_'):
+            return True
+        cls.ensure_table()
+        return InternshipExternalPayment.query.filter_by(cashfree_order_id=order_id).first() is not None
+
+    @classmethod
+    def get_portal_base_url(cls) -> str:
+        return (current_app.config.get('INTERNSHIP_PORTAL_URL') or 'https://intern.antimatrix.co.in').rstrip('/')
+
+    @classmethod
+    def get_allowlisted_return_url(cls, candidate_url=None) -> str:
+        portal_docs = f"{cls.get_portal_base_url()}/documents"
+        allowlist = set(current_app.config.get('INTERNSHIP_RETURN_ALLOWLIST') or [])
+        allowlist.add(portal_docs)
+        allowlist.add(f"{cls.get_portal_base_url()}/payment/return")
+        if candidate_url and str(candidate_url).strip() in allowlist:
+            return str(candidate_url).strip()
+        return portal_docs
+
+    @classmethod
+    def get_authoritative_fee(cls, duration_months) -> float:
+        try:
+            months = int(duration_months or 1)
+        except Exception:
+            months = 1
+        if months >= 3:
+            return float(current_app.config.get('COMPLETION_FEE_3_MONTH', 1.0))
+        return float(current_app.config.get('COMPLETION_FEE_1_MONTH', 1.0))
+
+    @classmethod
+    def get_canonical_base_url(cls, request_host_url=None) -> str:
+        app_url = (current_app.config.get('APP_URL') or '').strip().rstrip('/')
+        if app_url and 'localhost' not in app_url.lower() and '127.0.0.1' not in app_url:
+            return app_url
+        if request_host_url:
+            base = str(request_host_url).rstrip('/')
+            if 'antimatrix.co.in' in base.lower() and base.startswith('http://'):
+                base = base.replace('http://', 'https://', 1)
+            return base
+        return 'https://antimatrix.co.in'
+
+    @classmethod
+    def _sign_payload(cls, payload_dict: dict):
+        secret = (current_app.config.get('EXTERNAL_PAYMENT_SECRET') or '').strip()
+        timestamp = str(int(time.time()))
+        raw_body = json.dumps(payload_dict, separators=(',', ':'))
+        to_sign = f"{timestamp}.".encode('utf-8') + raw_body.encode('utf-8')
+        sig_bytes = hmac.new(secret.encode('utf-8'), to_sign, hashlib.sha256).digest()
+        sig_b64 = base64.b64encode(sig_bytes).decode('utf-8')
+        return raw_body, {
+            'Content-Type': 'application/json',
+            'X-Signature': sig_b64,
+            'X-Timestamp': timestamp,
+        }
+
+    @classmethod
+    def _parse_iso_dt(cls, value):
+        if not value:
+            return None
+        try:
+            dt = datetime.fromisoformat(str(value).replace('Z', '+00:00'))
+            if dt.tzinfo is not None:
+                dt = dt.astimezone(timezone.utc).replace(tzinfo=None)
+            return dt
+        except Exception:
+            return None
+
+    @classmethod
+    def fetch_and_prepare_handoff(cls, token: str, ref: str = None):
+        """
+        Loads handoff details either from an existing local active/paid record
+        or by validating the token server-to-server against intern.antimatrix.co.in.
+        """
+        cls.ensure_table()
+        token_clean = (token or '').strip()
+        ref_clean = (ref or '').strip()
+
+        if not token_clean and not ref_clean:
+            return {'success': False, 'error': 'Missing payment handoff token.', 'status_code': 400}
+
+        # Check existing local record first (handles page refresh, return, or already-paid cases)
+        existing = None
+        if ref_clean:
+            existing = InternshipExternalPayment.query.filter_by(reference_id=ref_clean).first()
+        if not existing and token_clean:
+            existing = InternshipExternalPayment.query.filter_by(handoff_token=token_clean).first()
+
+        if existing and existing.payment_status == 'paid':
+            if existing.portal_confirm_status != 'CONFIRMED':
+                cls.confirm_with_portal(existing)
+            return {
+                'success': True,
+                'already_paid': True,
+                'record': existing,
+                'redirect_url': cls.get_allowlisted_return_url(),
+            }
+
+        # Validate handoff with Internship Portal server-to-server API
+        if token_clean:
+            portal_url = f"{cls.get_portal_base_url()}/api/external-payment/handoff/{token_clean}"
+            try:
+                resp = requests.get(portal_url, timeout=10)
+                data = resp.json() if resp.content else {}
+            except Exception as exc:
+                logger.error(f"Error contacting Internship Portal handoff API: {type(exc).__name__}")
+                if existing and existing.cashfree_order_id:
+                    return {'success': True, 'already_paid': False, 'record': existing}
+                return {
+                    'success': False,
+                    'error': 'Unable to verify your internship claim session with the Internship Portal. Please retry in a moment.',
+                    'status_code': 502,
+                }
+
+            if resp.status_code != 200 or not data.get('success') or not data.get('valid'):
+                # If an order was already created for this local record before expiry, keep record accessible for verification
+                if existing and existing.cashfree_order_id:
+                    return {'success': True, 'already_paid': False, 'record': existing}
+                err_msg = data.get('error') or 'Invalid, expired, or already used certificate claim session.'
+                return {
+                    'success': False,
+                    'error': err_msg,
+                    'status_code': resp.status_code if resp.status_code in (400, 404, 410) else 400,
+                }
+
+            handoff = data.get('handoff') or {}
+            ref_id = (handoff.get('reference_id') or ref_clean).strip()
+            duration_months = int(handoff.get('duration_months') or 1)
+            expected_fee = cls.get_authoritative_fee(duration_months)
+            handoff_amount = float(handoff.get('amount') or 0.0)
+            handoff_currency = str(handoff.get('currency') or 'INR').upper()
+
+            if handoff_currency != 'INR':
+                return {'success': False, 'error': 'Unsupported currency for completion payment.', 'status_code': 400}
+            if abs(handoff_amount - expected_fee) > 0.01:
+                return {
+                    'success': False,
+                    'error': f'Completion fee verification mismatch (expected ₹{expected_fee:.2f}, got ₹{handoff_amount:.2f}).',
+                    'status_code': 400,
+                }
+
+            record = InternshipExternalPayment.query.filter_by(reference_id=ref_id).first()
+            if not record:
+                record = InternshipExternalPayment(
+                    handoff_token=token_clean,
+                    reference_id=ref_id,
+                    student_id=int(handoff['student_id']),
+                    internship_id=int(handoff['internship_id']),
+                    student_uid=handoff.get('student_uid'),
+                    employee_id=handoff.get('employee_id'),
+                    student_name=handoff.get('student_name') or 'Anti-Matrix Intern',
+                    student_email=handoff.get('student_email') or '',
+                    internship_no=handoff.get('internship_no') or '',
+                    plan_title=handoff.get('plan_title') or 'Project Internship',
+                    duration_months=duration_months,
+                    purpose=handoff.get('purpose') or 'Internship Completion Credential Verification',
+                    amount=expected_fee,
+                    currency='INR',
+                    payment_status='pending',
+                    portal_confirm_status='PENDING',
+                    handoff_expires_at=cls._parse_iso_dt(handoff.get('expires_at')),
+                )
+                db.session.add(record)
+            else:
+                record.handoff_token = token_clean
+                record.amount = expected_fee
+                record.duration_months = duration_months
+                record.student_name = handoff.get('student_name') or record.student_name
+                record.student_email = handoff.get('student_email') or record.student_email
+                record.handoff_expires_at = cls._parse_iso_dt(handoff.get('expires_at')) or record.handoff_expires_at
+            db.session.commit()
+            return {'success': True, 'already_paid': False, 'record': record}
+
+        if existing:
+            return {'success': True, 'already_paid': False, 'record': existing}
+        return {'success': False, 'error': 'Payment handoff record not found.', 'status_code': 404}
+
+    @classmethod
+    def notify_portal_order_created(cls, record: InternshipExternalPayment):
+        """Registers created Cashfree order ID with intern.antimatrix.co.in so late settlement remains reconcilable."""
+        if not record or not record.cashfree_order_id:
+            return False
+        payload = {
+            'handoff_token': record.handoff_token,
+            'reference_id': record.reference_id,
+            'cashfree_order_id': record.cashfree_order_id,
+            'payment_session_id': record.cashfree_payment_session_id,
+        }
+        raw_body, headers = cls._sign_payload(payload)
+        url = f"{cls.get_portal_base_url()}/api/external-payment/order-created"
+        try:
+            resp = requests.post(url, data=raw_body, headers=headers, timeout=8)
+            return resp.status_code == 200
+        except Exception as exc:
+            logger.warning(f"Notice: unable to pre-register order {record.cashfree_order_id} with portal: {type(exc).__name__}")
+            return False
+
+    @classmethod
+    def create_cashfree_order(cls, record: InternshipExternalPayment, base_url: str):
+        """
+        Creates a Cashfree PG order server-side for the validated handoff record.
+        Never uses browser-submitted amounts or identities.
+        """
+        cls.ensure_table()
+        if not record:
+            return {'success': False, 'error': 'Payment session not found.', 'status_code': 404}
+
+        if record.payment_status == 'paid':
+            if record.portal_confirm_status != 'CONFIRMED':
+                cls.confirm_with_portal(record)
+            return {
+                'success': True,
+                'already_paid': True,
+                'order_id': record.cashfree_order_id,
+                'redirect_url': cls.get_allowlisted_return_url(),
+            }
+
+        # Reuse active pending order if not failed/cancelled (and check live Cashfree status first)
+        if record.cashfree_order_id and record.cashfree_payment_session_id and record.payment_status == 'pending':
+            is_paid, cf_status, pay_info, _ = cls.verify_internship_order_payment(record)
+            if is_paid:
+                cls._mark_paid_and_confirm(record, pay_info)
+                return {
+                    'success': True,
+                    'already_paid': True,
+                    'order_id': record.cashfree_order_id,
+                    'redirect_url': cls.get_allowlisted_return_url(),
+                }
+            if cf_status == 'PENDING':
+                cfg = CashfreeService.get_config()
+                return {
+                    'success': True,
+                    'order_id': record.cashfree_order_id,
+                    'payment_session_id': record.cashfree_payment_session_id,
+                    'environment': 'production' if cfg['environment'] == 'production' else 'sandbox',
+                    'is_simulation': cfg['environment'] == 'test',
+                    'amount': float(record.amount),
+                    'currency': 'INR',
+                }
+
+        # Re-validate handoff expiry before creating a brand-new Cashfree order
+        if record.handoff_expires_at and datetime.now(timezone.utc).replace(tzinfo=None) > record.handoff_expires_at:
+            return {
+                'success': False,
+                'error': 'Your 10-minute payment session expired before checkout started. Please click Claim Certificate on the Internship Portal again.',
+                'status_code': 410,
+            }
+
+        cfg = CashfreeService.get_config()
+        env = cfg['environment']
+        expected_amount = cls.get_authoritative_fee(record.duration_months)
+        record.amount = expected_amount
+
+        order_id = f"AM_INT_{record.internship_id}_{int(time.time())}_{uuid.uuid4().hex[:6].upper()}"
+        customer_id = re.sub(r'[^a-zA-Z0-9_-]', '_', f"intern_{record.student_id}_{record.internship_id}")[:45]
+        cust_name = (record.student_name or 'Anti-Matrix Intern').strip()[:100]
+        cust_email = (record.student_email or 'intern@antimatrix.co.in').strip()[:100]
+        return_url = f"{base_url}/payment/internship/return?order_id={{order_id}}&ref={record.reference_id}"
+        notify_url = f"{base_url}/payment/internship/webhook"
+
+        if env == 'test':
+            session_id = f"session_test_{order_id}_{uuid.uuid4().hex[:8]}"
+            now_naive = datetime.now(timezone.utc).replace(tzinfo=None)
+            record.cashfree_order_id = order_id
+            record.cashfree_payment_session_id = session_id
+            record.payment_status = 'pending'
+            record.order_created_at = now_naive
+            db.session.commit()
+            cls.notify_portal_order_created(record)
+            return {
+                'success': True,
+                'order_id': order_id,
+                'payment_session_id': session_id,
+                'environment': 'sandbox',
+                'is_simulation': True,
+                'amount': expected_amount,
+                'currency': 'INR',
+            }
+
+        if not cfg['client_id'] or not cfg['client_secret'] or cfg['client_id'].startswith('your_') or cfg['client_secret'].startswith('your_'):
+            logger.error(f"Cashfree {env.upper()} credentials not configured.")
+            return {
+                'success': False,
+                'error': f"Cashfree {env} credentials are not configured on antimatrix.co.in.",
+                'status_code': 500,
+            }
+
+        payload = {
+            'order_id': order_id,
+            'order_amount': expected_amount,
+            'order_currency': 'INR',
+            'customer_details': {
+                'customer_id': customer_id,
+                'customer_name': cust_name,
+                'customer_email': cust_email,
+                'customer_phone': '9876543210',
+            },
+            'order_meta': {
+                'return_url': return_url,
+                'notify_url': notify_url,
+            },
+            'order_note': (record.purpose or f"Internship Completion Verification ({record.reference_id})")[:250],
+        }
+
+        endpoint = f"{cfg['base_url']}/orders"
+        try:
+            response = requests.post(
+                endpoint,
+                headers=CashfreeService.get_headers(),
+                data=json.dumps(payload),
+                timeout=15,
+            )
+            data = response.json() if response.content else {}
+        except Exception as exc:
+            logger.error(f"Network error creating Cashfree internship order: {type(exc).__name__}")
+            return {'success': False, 'error': 'Unable to connect to Cashfree gateway. Please retry.', 'status_code': 502}
+
+        if response.status_code not in (200, 201) or not data.get('payment_session_id'):
+            err_msg = data.get('message') or f"Cashfree gateway returned error ({response.status_code})."
+            logger.warning(f"Cashfree order creation failed for {record.reference_id}: {err_msg}")
+            return {'success': False, 'error': err_msg, 'status_code': 400}
+
+        now_naive = datetime.now(timezone.utc).replace(tzinfo=None)
+        record.cashfree_order_id = data.get('order_id') or order_id
+        record.cashfree_payment_session_id = data.get('payment_session_id')
+        record.payment_status = 'pending'
+        record.order_created_at = now_naive
+        record.gateway_response = json.dumps(data)
+        db.session.commit()
+
+        cls.notify_portal_order_created(record)
+
+        return {
+            'success': True,
+            'order_id': record.cashfree_order_id,
+            'payment_session_id': record.cashfree_payment_session_id,
+            'environment': 'production' if env == 'production' else 'sandbox',
+            'is_simulation': False,
+            'amount': expected_amount,
+            'currency': 'INR',
+        }
+
+    @classmethod
+    def verify_internship_order_payment(cls, record: InternshipExternalPayment):
+        """
+        Independently queries Cashfree PG to verify payment status, INR currency, and exact amount.
+        Returns (is_paid, status_code_str, details_dict, error_message).
+        """
+        cfg = CashfreeService.get_config()
+        order_id = record.cashfree_order_id
+        expected_amount = float(record.amount)
+
+        if cfg['environment'] == 'test':
+            # Automated test simulation checks Payment record or synthetic paid response
+            return True, 'SUCCESS', {
+                'cf_payment_id': record.cf_payment_id or f"cf_sim_{order_id}",
+                'payment_status': 'SUCCESS',
+                'payment_amount': expected_amount,
+                'payment_currency': 'INR',
+            }, None
+
+        is_paid, status_str, pay_info, err_msg = CashfreeService.verify_order_payment(
+            order_id,
+            expected_amount=expected_amount,
+        )
+        if is_paid and isinstance(pay_info, dict):
+            curr = str(pay_info.get('payment_currency') or pay_info.get('order_currency') or 'INR').upper()
+            if curr != 'INR':
+                return False, 'CURRENCY_MISMATCH', pay_info, f"Expected INR currency, received {curr}."
+        return is_paid, status_str, pay_info, err_msg
+
+    @classmethod
+    def confirm_with_portal(cls, record: InternshipExternalPayment) -> bool:
+        """
+        Sends HMAC-SHA256 authenticated confirmation to intern.antimatrix.co.in/api/external-payment/confirm.
+        Preserves payment_status='paid' in PostgreSQL even if portal confirmation fails temporarily.
+        """
+        if not record or record.payment_status != 'paid':
+            return False
+
+        payload = {
+            'handoff_token': record.handoff_token,
+            'reference_id': record.reference_id,
+            'student_id': record.student_id,
+            'internship_id': record.internship_id,
+            'cashfree_order_id': record.cashfree_order_id,
+            'cf_payment_id': record.cf_payment_id or f"cf_order_{record.cashfree_order_id}",
+            'amount': float(record.amount),
+            'currency': 'INR',
+            'payment_status': 'SUCCESS',
+            'reconcile_existing_order': True,
+            'order_created_at': (record.order_created_at or record.created_at or datetime.now(timezone.utc).replace(tzinfo=None)).isoformat(),
+        }
+        raw_body, headers = cls._sign_payload(payload)
+        confirm_url = f"{cls.get_portal_base_url()}/api/external-payment/confirm"
+
+        record.portal_confirm_attempts = (record.portal_confirm_attempts or 0) + 1
+        try:
+            resp = requests.post(confirm_url, data=raw_body, headers=headers, timeout=12)
+            resp_data = resp.json() if resp.content else {}
+            if resp.status_code == 200 and resp_data.get('success'):
+                record.portal_confirm_status = 'CONFIRMED'
+                record.portal_confirmed_at = datetime.now(timezone.utc).replace(tzinfo=None)
+                record.portal_confirm_error = None
+                db.session.commit()
+                return True
+            err = resp_data.get('error') or f"Portal confirmation failed (HTTP {resp.status_code})"
+            record.portal_confirm_status = 'FAILED'
+            record.portal_confirm_error = str(err)[:1000]
+            db.session.commit()
+            logger.error(f"Internship portal confirmation failed for {record.cashfree_order_id}: {err}")
+            return False
+        except Exception as exc:
+            record.portal_confirm_status = 'FAILED'
+            record.portal_confirm_error = f"Portal communication error: {type(exc).__name__}"
+            db.session.commit()
+            logger.error(f"Internship portal confirmation network error for {record.cashfree_order_id}: {type(exc).__name__}")
+            return False
+
+    @classmethod
+    def _mark_paid_and_confirm(cls, record: InternshipExternalPayment, pay_info: dict = None, gateway_raw: str = None):
+        now_naive = datetime.now(timezone.utc).replace(tzinfo=None)
+        record.payment_status = 'paid'
+        if pay_info and isinstance(pay_info, dict):
+            cf_pid = pay_info.get('cf_payment_id') or pay_info.get('payment_id')
+            if cf_pid:
+                record.cf_payment_id = str(cf_pid)
+        if not record.cf_payment_id and record.cashfree_order_id:
+            record.cf_payment_id = f"cf_ord_{record.cashfree_order_id}"
+        record.paid_at = record.paid_at or now_naive
+        if gateway_raw:
+            record.gateway_response = gateway_raw
+        elif pay_info is not None:
+            record.gateway_response = json.dumps(pay_info)
+        db.session.commit()
+        confirmed = cls.confirm_with_portal(record)
+        return confirmed
+
+    @classmethod
+    def handle_return(cls, order_id: str = None, ref: str = None):
+        """Processes return redirect after Cashfree checkout using authoritative server-side verification."""
+        cls.ensure_table()
+        order_clean = (order_id or '').strip()
+        ref_clean = (ref or '').strip()
+
+        record = None
+        if order_clean:
+            record = InternshipExternalPayment.query.filter_by(cashfree_order_id=order_clean).first()
+        if not record and ref_clean:
+            record = InternshipExternalPayment.query.filter_by(reference_id=ref_clean).first()
+
+        if not record:
+            return {'success': False, 'status': 'NOT_FOUND', 'error': 'Payment order record could not be located.'}
+
+        if record.payment_status == 'paid':
+            confirmed = record.portal_confirm_status == 'CONFIRMED'
+            if not confirmed:
+                confirmed = cls.confirm_with_portal(record)
+            return {
+                'success': True,
+                'status': 'SUCCESS',
+                'confirmed': confirmed,
+                'record': record,
+                'redirect_url': cls.get_allowlisted_return_url(),
+            }
+
+        is_paid, status_str, pay_info, err_msg = cls.verify_internship_order_payment(record)
+        if is_paid:
+            confirmed = cls._mark_paid_and_confirm(record, pay_info)
+            return {
+                'success': True,
+                'status': 'SUCCESS',
+                'confirmed': confirmed,
+                'record': record,
+                'redirect_url': cls.get_allowlisted_return_url(),
+            }
+
+        norm_status = str(status_str or 'PENDING').upper()
+        if norm_status in ('FAILED', 'CANCELLED', 'USER_DROPPED'):
+            record.payment_status = 'cancelled' if norm_status in ('CANCELLED', 'USER_DROPPED') else 'failed'
+            if pay_info:
+                record.gateway_response = json.dumps(pay_info)
+            db.session.commit()
+        return {
+            'success': False,
+            'status': norm_status,
+            'confirmed': False,
+            'record': record,
+            'error': err_msg or f"Payment status: {norm_status.title()}. Documents remain locked until verified payment succeeds.",
+        }
+
+    @classmethod
+    def process_webhook_payload(cls, data: dict, raw_body: bytes = None):
+        """
+        Processes a Cashfree webhook payload whose signature has ALREADY been verified.
+        Handles idempotency, amount/currency validation, DB persistence, and portal sync.
+        """
+        cls.ensure_table()
+        order_info = (data.get('data') or {}).get('order') or {}
+        payment_info = (data.get('data') or {}).get('payment') or {}
+
+        order_id = order_info.get('order_id') or data.get('order_id')
+        if not order_id:
+            return {'status': 'ignored', 'message': 'Missing order_id'}, 200
+
+        record = InternshipExternalPayment.query.filter_by(cashfree_order_id=order_id).first()
+        if not record:
+            return {'status': 'ignored', 'message': 'Internship payment record not found'}, 200
+
+        # Idempotency: already paid
+        if record.payment_status == 'paid':
+            if record.portal_confirm_status != 'CONFIRMED':
+                cls.confirm_with_portal(record)
+            return {'status': 'already_processed', 'order_id': order_id}, 200
+
+        p_status = str(payment_info.get('payment_status') or order_info.get('order_status') or '').upper()
+        raw_str = raw_body.decode('utf-8', errors='replace') if raw_body else json.dumps(data)
+
+        if p_status in ('SUCCESS', 'PAID'):
+            paid_amt = payment_info.get('payment_amount')
+            if paid_amt is None:
+                paid_amt = order_info.get('order_amount')
+            paid_curr = str(payment_info.get('payment_currency') or order_info.get('order_currency') or 'INR').upper()
+
+            if paid_curr != 'INR':
+                logger.warning(f"Webhook currency mismatch for {order_id}: {paid_curr}")
+                return {'status': 'currency_mismatch', 'message': 'Invalid currency'}, 400
+
+            if paid_amt is not None and abs(float(paid_amt) - float(record.amount)) > 0.01:
+                logger.warning(f"Webhook amount mismatch for {order_id}: expected {record.amount}, got {paid_amt}")
+                return {'status': 'amount_mismatch', 'message': 'Payment amount mismatch'}, 400
+
+            # Server-side double-check when non-test Cashfree credentials exist (falls back safely if webhook already authoritative)
+            cfg = CashfreeService.get_config()
+            if cfg['environment'] != 'test':
+                is_verified, ver_status, ver_info, _ = cls.verify_internship_order_payment(record)
+                if not is_verified and ver_status in ('AMOUNT_MISMATCH', 'CURRENCY_MISMATCH', 'FAILED'):
+                    logger.warning(f"Webhook vs Cashfree verify mismatch for {order_id}: {ver_status}")
+                    return {'status': 'verification_failed', 'message': 'Gateway verification mismatch'}, 400
+                if is_verified and ver_info:
+                    payment_info = ver_info
+
+            cls._mark_paid_and_confirm(record, payment_info, gateway_raw=raw_str)
+            return {'status': 'success', 'order_id': order_id, 'portal_confirmed': record.portal_confirm_status == 'CONFIRMED'}, 200
+
+        if p_status in ('FAILED', 'CANCELLED', 'USER_DROPPED'):
+            record.payment_status = 'cancelled' if p_status in ('CANCELLED', 'USER_DROPPED') else 'failed'
+            record.gateway_response = raw_str
+            db.session.commit()
+
+        return {'status': 'acknowledged', 'order_id': order_id}, 200
+
+    @classmethod
+    def reconcile_order_or_pending(cls, order_id: str = None, ref: str = None):
+        """
+        Reconciles a specific order/reference or all paid-but-unconfirmed internship payments
+        against both Cashfree PG and the Internship Portal confirm endpoint.
+        """
+        cls.ensure_table()
+        if order_id or ref:
+            res = cls.handle_return(order_id=order_id, ref=ref)
+            return {
+                'success': bool(res.get('success') and res.get('confirmed')),
+                'paid': bool(res.get('success')),
+                'confirmed': bool(res.get('confirmed')),
+                'status': res.get('status'),
+                'error': res.get('error'),
+                'redirect_url': res.get('redirect_url') or cls.get_allowlisted_return_url(),
+            }
+
+        pending_confirm = InternshipExternalPayment.query.filter(
+            InternshipExternalPayment.payment_status == 'paid',
+            InternshipExternalPayment.portal_confirm_status != 'CONFIRMED',
+        ).all()
+        reconciled = 0
+        failed = 0
+        for rec in pending_confirm:
+            if cls.confirm_with_portal(rec):
+                reconciled += 1
+            else:
+                failed += 1
+        return {'success': failed == 0, 'reconciled': reconciled, 'failed': failed}

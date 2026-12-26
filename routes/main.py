@@ -1380,6 +1380,11 @@ def cashfree_webhook():
         if not order_id:
             return jsonify({'status': 'ignored', 'message': 'No order_id in payload'}), 200
 
+        from services.internship_payment_service import InternshipPaymentService
+        if InternshipPaymentService.handles_order(order_id):
+            body_dict, status_code = InternshipPaymentService.process_webhook_payload(data, raw_body=raw_body)
+            return jsonify(body_dict), status_code
+
         payment = Payment.query.filter_by(cashfree_order_id=order_id).first()
         if not payment:
             return jsonify({'status': 'ignored', 'message': 'Payment record not found'}), 200
@@ -1990,4 +1995,8 @@ def employee_verification_file(employee_id):
     safe_dl_name = secure_filename(doc_info['filename']) or f"{employee['id']}{doc_info['ext']}"
     resp.headers['Content-Disposition'] = f'inline; filename="{safe_dl_name}"'
     return _apply_no_cache_headers(resp)
+
+
+# Register external internship completion payment routes on main_bp
+from routes import internship_payment as _internship_payment_routes  # noqa: E402, F401
 

@@ -1,0 +1,160 @@
+{% extends 'base.html' %}
+{% from 'components/icons.html' import icon %}
+
+{% block title %}Internship Completion Payment | Anti-Matrix{% endblock %}
+
+{% block extra_head %}
+<meta name="csrf-token" content="{{ csrf_token() }}">
+<!-- Official Cashfree JavaScript SDK v3 -->
+<script src="https://sdk.cashfree.com/js/v3/cashfree.js"></script>
+{% endblock %}
+
+{% block content %}
+<section class="section" style="min-height: 82vh; display: flex; align-items: center; justify-content: center; background: radial-gradient(circle at 50% 25%, rgba(16, 185, 129, 0.08) 0%, var(--color-bg) 70%);">
+  <div class="container" style="max-width: 640px;">
+    <div class="card" style="padding: var(--space-2xl); border-color: rgba(16, 185, 129, 0.35); box-shadow: 0 20px 50px rgba(0, 0, 0, 0.45);">
+
+      <div style="text-align: center; margin-bottom: var(--space-xl);">
+        <div class="badge" style="margin: 0 auto var(--space-sm);">
+          {{ icon('shield', size=12) }} Official Anti-Matrix Verified Payment
+        </div>
+        <h1 style="font-size: clamp(1.45rem, 3vw, 1.85rem); font-weight: 800; color: var(--color-white); margin-bottom: 0.4rem;">
+          Internship Completion Verification
+        </h1>
+        <p style="color: var(--color-text-dim); font-size: 0.92rem; line-height: 1.5; margin: 0;">
+          Complete your one-time verification fee on <strong>antimatrix.co.in</strong> via Cashfree to unlock your credentials on <strong>intern.antimatrix.co.in</strong>.
+        </p>
+      </div>
+
+      <!-- Verified Summary Table -->
+      <div style="background: rgba(0, 0, 0, 0.32); border: 1px solid var(--color-border); border-radius: var(--radius-md); padding: var(--space-lg); margin-bottom: var(--space-lg);">
+        <div style="display: grid; gap: 0.65rem; font-size: 0.9rem;">
+          <div style="display: flex; justify-content: space-between; gap: 1rem;">
+            <span style="color: var(--color-text-dim);">Intern Name</span>
+            <strong style="color: var(--color-white); text-align: right;">{{ record.student_name or 'Anti-Matrix Intern' }}</strong>
+          </div>
+          {% if record.employee_id or record.student_uid %}
+          <div style="display: flex; justify-content: space-between; gap: 1rem;">
+            <span style="color: var(--color-text-dim);">Employee ID</span>
+            <code style="color: var(--color-white); font-family: var(--font-mono, monospace);">{{ record.employee_id or record.student_uid }}</code>
+          </div>
+          {% endif %}
+          <div style="display: flex; justify-content: space-between; gap: 1rem;">
+            <span style="color: var(--color-text-dim);">Internship Track</span>
+            <span style="color: var(--color-white); text-align: right;">{{ record.plan_title or 'Project Internship' }} ({{ record.duration_months }} Month{{ 's' if record.duration_months != 1 else '' }})</span>
+          </div>
+          <div style="display: flex; justify-content: space-between; gap: 1rem;">
+            <span style="color: var(--color-text-dim);">Claim Reference</span>
+            <code style="color: var(--color-text-muted); font-size: 0.82rem; font-family: var(--font-mono, monospace);">{{ record.reference_id }}</code>
+          </div>
+          <div style="display: flex; justify-content: space-between; align-items: center; padding-top: 0.75rem; margin-top: 0.25rem; border-top: 1px solid rgba(255, 255, 255, 0.08);">
+            <span style="font-weight: 700; color: var(--color-white); text-transform: uppercase; font-size: 0.82rem;">Total Verification Fee</span>
+            <span style="font-size: 1.5rem; font-weight: 800; color: var(--color-primary-light); font-family: var(--font-mono, monospace);">₹{{ "%.2f"|format(record.amount) }} {{ record.currency }}</span>
+          </div>
+        </div>
+      </div>
+
+      {% if cashfree_env == 'sandbox' or is_simulation %}
+      <div style="background: rgba(16, 185, 129, 0.06); border: 1px solid rgba(16, 185, 129, 0.25); border-radius: var(--radius-md); padding: var(--space-md) var(--space-lg); margin-bottom: var(--space-lg);">
+        <div style="font-size: 0.82rem; font-weight: 700; color: var(--color-primary-light); margin-bottom: 0.4rem;">
+          {{ icon('zap', size=14) }} Cashfree Sandbox Mode Active
+        </div>
+        <p style="font-size: 0.78rem; color: var(--color-text-dim); margin: 0; line-height: 1.45;">
+          Test UPI: <code style="color: var(--color-primary-light);">testsuccess@gocash</code> |
+          Test Card: <code style="color: #93c5fd;">4706 1312 1121 2123</code> (Exp <code style="color: #93c5fd;">12/28</code>, CVV <code style="color: #93c5fd;">123</code>, OTP <code style="color: #93c5fd;">111000</code>)
+        </p>
+      </div>
+      {% endif %}
+
+      <div id="intern-pay-error" style="display: none; background: rgba(239, 68, 68, 0.1); border: 1px solid rgba(239, 68, 68, 0.35); border-radius: var(--radius-md); padding: var(--space-md); margin-bottom: var(--space-lg); color: #fca5a5; font-size: 0.875rem;">
+        <span id="intern-pay-error-text">Unable to initialize Cashfree checkout.</span>
+      </div>
+
+      <div style="display: flex; flex-direction: column; gap: 0.75rem;">
+        <button type="button" id="pay-now-btn" class="btn btn-primary btn-lg" style="width: 100%; justify-content: center; gap: 8px; font-weight: 700;">
+          {{ icon('credit-card', size=17) }} Pay ₹{{ "%.2f"|format(record.amount) }} via Cashfree
+        </button>
+
+        {% if record.cashfree_order_id %}
+        <a href="{{ url_for('main.internship_payment_return', order_id=record.cashfree_order_id, ref=record.reference_id) }}" class="btn btn-outline" style="width: 100%; justify-content: center; gap: 6px;">
+          {{ icon('refresh-cw', size=14) }} Verify Existing Order Status ({{ record.cashfree_order_id }})
+        </a>
+        {% endif %}
+
+        <a href="{{ portal_documents_url }}" class="btn btn-ghost" style="width: 100%; justify-content: center;">
+          Cancel & Return to Internship Portal
+        </a>
+      </div>
+
+    </div>
+  </div>
+</section>
+{% endblock %}
+
+{% block scripts %}
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+  const payBtn = document.getElementById('pay-now-btn');
+  const errBox = document.getElementById('intern-pay-error');
+  const errText = document.getElementById('intern-pay-error-text');
+  const csrfToken = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '';
+
+  function showErr(msg) {
+    if (errText) errText.textContent = msg || 'Unable to start payment. Please try again.';
+    if (errBox) errBox.style.display = 'block';
+    if (payBtn) {
+      payBtn.disabled = false;
+      payBtn.textContent = 'Pay ₹{{ "%.2f"|format(record.amount) }} via Cashfree';
+    }
+  }
+
+  if (payBtn) {
+    payBtn.addEventListener('click', async function () {
+      if (errBox) errBox.style.display = 'none';
+      payBtn.disabled = true;
+      payBtn.textContent = 'Creating Secure Cashfree Order...';
+
+      try {
+        const resp = await fetch("{{ url_for('main.internship_payment_create_order') }}", {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'X-CSRFToken': csrfToken
+          },
+          body: JSON.stringify({
+            token: "{{ handoff_token }}",
+            ref: "{{ record.reference_id }}"
+          })
+        });
+        const data = await resp.json();
+        if (!resp.ok || !data.success) {
+          showErr(data.error || 'Could not create Cashfree order.');
+          return;
+        }
+        if (data.already_paid && data.redirect_url) {
+          window.location.href = data.redirect_url;
+          return;
+        }
+        if (data.is_simulation || (data.payment_session_id || '').startsWith('session_test_')) {
+          window.location.href = "{{ url_for('main.internship_payment_return') }}?order_id=" + encodeURIComponent(data.order_id) + "&ref={{ record.reference_id }}";
+          return;
+        }
+        if (typeof Cashfree === 'undefined') {
+          showErr('Cashfree JavaScript SDK could not be loaded. Please disable script blockers and retry.');
+          return;
+        }
+        const cashfree = Cashfree({
+          mode: data.environment === 'production' ? 'production' : 'sandbox'
+        });
+        cashfree.checkout({
+          paymentSessionId: data.payment_session_id,
+          redirectTarget: '_self'
+        });
+      } catch (e) {
+        showErr('Network error while connecting to Cashfree payment service.');
+      }
+    });
+  }
+});
+</script>
+{% endblock %}
