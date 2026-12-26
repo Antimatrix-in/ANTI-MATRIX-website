@@ -58,9 +58,11 @@ def internship_payment_checkout():
             allow_reconcile=False,
         ), 503
 
+    pricing = InternshipPaymentService.get_authoritative_pricing(record.duration_months)
     return render_template(
         'pages/internship_payment_checkout.html',
         record=record,
+        pricing=pricing,
         handoff_token=record.handoff_token,
         cashfree_env='production' if cfg['environment'] == 'production' else 'sandbox',
         is_simulation=(cfg['environment'] == 'test'),

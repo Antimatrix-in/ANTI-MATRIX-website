@@ -7,6 +7,7 @@ import re
 import time
 import uuid
 from datetime import datetime, timezone
+from decimal import Decimal, ROUND_HALF_UP
 
 import requests
 from flask import current_app
@@ -40,10 +41,17 @@ class InternshipPaymentService:
             insp = inspect(db.engine)
             if 'internship_external_payments' in insp.get_table_names():
                 cols = {c['name'] for c in insp.get_columns('internship_external_payments')}
-                if 'cashfree_env' not in cols:
-                    with db.engine.connect() as conn:
+                with db.engine.connect() as conn:
+                    if 'cashfree_env' not in cols:
                         conn.execute(text("ALTER TABLE internship_external_payments ADD COLUMN cashfree_env VARCHAR(20) DEFAULT 'sandbox' NOT NULL"))
-                        conn.commit()
+                    float_type = "REAL" if db.engine.dialect.name == 'sqlite' else "DOUBLE PRECISION"
+                    if 'base_amount' not in cols:
+                        conn.execute(text(f"ALTER TABLE internship_external_payments ADD COLUMN base_amount {float_type}"))
+                    if 'gst_rate' not in cols:
+                        conn.execute(text(f"ALTER TABLE internship_external_payments ADD COLUMN gst_rate {float_type}"))
+                    if 'gst_amount' not in cols:
+                        conn.execute(text(f"ALTER TABLE internship_external_payments ADD COLUMN gst_amount {float_type}"))
+                    conn.commit()
             _TABLE_INITIALIZED = True
         except Exception as e:
             logger.warning(f"Table ensure notice for internship_external_payments: {e}")
@@ -154,14 +162,50 @@ class InternshipPaymentService:
         return portal_docs
 
     @classmethod
-    def get_authoritative_fee(cls, duration_months) -> float:
+    def get_authoritative_pricing(cls, duration_months) -> dict:
+        """
+        Calculates exact server-side Base Fee + 18% GST + Total Payable using Decimal paise arithmetic.
+        1 Month: ₹199.00 + ₹35.82 = ₹234.82 (23482 paise)
+        3 Months: ₹499.00 + ₹89.82 = ₹588.82 (58882 paise)
+        """
         try:
             months = int(duration_months or 1)
         except Exception:
             months = 1
         if months >= 3:
-            return float(current_app.config.get('COMPLETION_FEE_3_MONTH', 1.0))
-        return float(current_app.config.get('COMPLETION_FEE_1_MONTH', 1.0))
+            months = 3
+            raw_base = current_app.config.get('COMPLETION_FEE_3_MONTH', 499.00)
+        else:
+            months = 1
+            raw_base = current_app.config.get('COMPLETION_FEE_1_MONTH', 199.00)
+
+        raw_gst = current_app.config.get('COMPLETION_GST_PERCENT', 18.00)
+        base_dec = Decimal(str(raw_base)).quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)
+        gst_pct_dec = Decimal(str(raw_gst)).quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)
+        gst_dec = (base_dec * gst_pct_dec / Decimal('100')).quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)
+        total_dec = (base_dec + gst_dec).quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)
+        paise = int((total_dec * Decimal('100')).to_integral_value(rounding=ROUND_HALF_UP))
+
+        return {
+            'duration_months': months,
+            'base_amount': float(base_dec),
+            'gst_rate': float(gst_pct_dec),
+            'gst_amount': float(gst_dec),
+            'total_amount': float(total_dec),
+            'amount_paise': paise,
+            'formatted_base': f"₹{base_dec:.2f}",
+            'formatted_gst': f"₹{gst_dec:.2f}",
+            'formatted_total': f"₹{total_dec:.2f}",
+            'document_scope_label': (
+                'Internship Completion Certificate & Experience Letter'
+                if months >= 3
+                else 'Internship Completion Certificate'
+            ),
+        }
+
+    @classmethod
+    def get_authoritative_fee(cls, duration_months) -> float:
+        return float(cls.get_authoritative_pricing(duration_months)['total_amount'])
 
     @classmethod
     def get_canonical_base_url(cls, request_host_url=None) -> str:
@@ -269,7 +313,8 @@ class InternshipPaymentService:
             handoff = data.get('handoff') or {}
             ref_id = (handoff.get('reference_id') or ref_clean).strip()
             duration_months = int(handoff.get('duration_months') or 1)
-            expected_fee = cls.get_authoritative_fee(duration_months)
+            pricing = cls.get_authoritative_pricing(duration_months)
+            expected_fee = pricing['total_amount']
             handoff_amount = float(handoff.get('amount') or 0.0)
             handoff_currency = str(handoff.get('currency') or 'INR').upper()
 
@@ -295,8 +340,11 @@ class InternshipPaymentService:
                     student_email=handoff.get('student_email') or '',
                     internship_no=handoff.get('internship_no') or '',
                     plan_title=handoff.get('plan_title') or 'Project Internship',
-                    duration_months=duration_months,
+                    duration_months=pricing['duration_months'],
                     purpose=handoff.get('purpose') or 'Internship Completion Credential Verification',
+                    base_amount=pricing['base_amount'],
+                    gst_rate=pricing['gst_rate'],
+                    gst_amount=pricing['gst_amount'],
                     amount=expected_fee,
                     currency='INR',
                     payment_status='pending',
@@ -306,8 +354,11 @@ class InternshipPaymentService:
                 db.session.add(record)
             else:
                 record.handoff_token = token_clean
+                record.base_amount = pricing['base_amount']
+                record.gst_rate = pricing['gst_rate']
+                record.gst_amount = pricing['gst_amount']
                 record.amount = expected_fee
-                record.duration_months = duration_months
+                record.duration_months = pricing['duration_months']
                 record.student_name = handoff.get('student_name') or record.student_name
                 record.student_email = handoff.get('student_email') or record.student_email
                 record.handoff_expires_at = cls._parse_iso_dt(handoff.get('expires_at')) or record.handoff_expires_at
@@ -407,7 +458,11 @@ class InternshipPaymentService:
                 'status_code': 410,
             }
 
-        expected_amount = cls.get_authoritative_fee(record.duration_months)
+        pricing = cls.get_authoritative_pricing(record.duration_months)
+        expected_amount = pricing['total_amount']
+        record.base_amount = pricing['base_amount']
+        record.gst_rate = pricing['gst_rate']
+        record.gst_amount = pricing['gst_amount']
         record.amount = expected_amount
 
         order_id = f"AM_INT_{record.internship_id}_{int(time.time())}_{uuid.uuid4().hex[:6].upper()}"
@@ -585,6 +640,10 @@ class InternshipPaymentService:
             'internship_id': record.internship_id,
             'cashfree_order_id': record.cashfree_order_id,
             'cf_payment_id': record.cf_payment_id or f"cf_order_{record.cashfree_order_id}",
+            'duration_months': int(record.duration_months or 1),
+            'base_amount': float(record.base_amount) if record.base_amount is not None else float(record.amount),
+            'gst_rate': float(record.gst_rate) if record.gst_rate is not None else 0.0,
+            'gst_amount': float(record.gst_amount) if record.gst_amount is not None else 0.0,
             'amount': float(record.amount),
             'currency': 'INR',
             'payment_status': 'SUCCESS',

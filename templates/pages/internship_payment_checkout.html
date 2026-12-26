@@ -44,11 +44,25 @@
             <span style="color: var(--color-white); text-align: right;">{{ record.plan_title or 'Project Internship' }} ({{ record.duration_months }} Month{{ 's' if record.duration_months != 1 else '' }})</span>
           </div>
           <div style="display: flex; justify-content: space-between; gap: 1rem;">
+            <span style="color: var(--color-text-dim);">Included Documents</span>
+            <span style="color: var(--color-white); text-align: right;">{{ pricing.document_scope_label if pricing else ('Internship Completion Certificate & Experience Letter' if record.duration_months >= 3 else 'Internship Completion Certificate') }}</span>
+          </div>
+          <div style="display: flex; justify-content: space-between; gap: 1rem;">
             <span style="color: var(--color-text-dim);">Claim Reference</span>
             <code style="color: var(--color-text-muted); font-size: 0.82rem; font-family: var(--font-mono, monospace);">{{ record.reference_id }}</code>
           </div>
+          {% if pricing %}
+          <div style="display: flex; justify-content: space-between; gap: 1rem; padding-top: 0.5rem; border-top: 1px solid rgba(255, 255, 255, 0.06);">
+            <span style="color: var(--color-text-dim);">Base Fee</span>
+            <span style="color: var(--color-white); font-family: var(--font-mono, monospace);">₹{{ "%.2f"|format(pricing.base_amount) }}</span>
+          </div>
+          <div style="display: flex; justify-content: space-between; gap: 1rem;">
+            <span style="color: var(--color-text-dim);">GST ({{ "%.0f"|format(pricing.gst_rate) }}%)</span>
+            <span style="color: var(--color-primary-light); font-family: var(--font-mono, monospace);">₹{{ "%.2f"|format(pricing.gst_amount) }}</span>
+          </div>
+          {% endif %}
           <div style="display: flex; justify-content: space-between; align-items: center; padding-top: 0.75rem; margin-top: 0.25rem; border-top: 1px solid rgba(255, 255, 255, 0.08);">
-            <span style="font-weight: 700; color: var(--color-white); text-transform: uppercase; font-size: 0.82rem;">Total Verification Fee</span>
+            <span style="font-weight: 700; color: var(--color-white); text-transform: uppercase; font-size: 0.82rem;">Total Payable</span>
             <span style="font-size: 1.5rem; font-weight: 800; color: var(--color-primary-light); font-family: var(--font-mono, monospace);">₹{{ "%.2f"|format(record.amount) }} {{ record.currency }}</span>
           </div>
         </div>

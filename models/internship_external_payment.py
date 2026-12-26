@@ -25,6 +25,9 @@ class InternshipExternalPayment(db.Model):
     duration_months = db.Column(db.Integer, default=1, nullable=False)
     purpose = db.Column(db.String(255), nullable=True)
 
+    base_amount = db.Column(db.Float, nullable=True)
+    gst_rate = db.Column(db.Float, nullable=True)
+    gst_amount = db.Column(db.Float, nullable=True)
     amount = db.Column(db.Float, nullable=False)
     currency = db.Column(db.String(10), default='INR', nullable=False)
 

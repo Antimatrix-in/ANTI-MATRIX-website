@@ -47,8 +47,18 @@
           <code>{{ record.cashfree_order_id }}</code>
         </div>
         {% endif %}
+        {% if record.base_amount is not none and record.gst_amount is not none %}
+        <div style="display: flex; justify-content: space-between; margin-bottom: 0.35rem;">
+          <span style="color: var(--color-text-dim);">Base Fee</span>
+          <span>₹{{ "%.2f"|format(record.base_amount) }}</span>
+        </div>
+        <div style="display: flex; justify-content: space-between; margin-bottom: 0.35rem;">
+          <span style="color: var(--color-text-dim);">GST ({{ "%.0f"|format(record.gst_rate or 18) }}%)</span>
+          <span>₹{{ "%.2f"|format(record.gst_amount) }}</span>
+        </div>
+        {% endif %}
         <div style="display: flex; justify-content: space-between;">
-          <span style="color: var(--color-text-dim);">Amount</span>
+          <span style="color: var(--color-text-dim);">Total Payable</span>
           <strong>₹{{ "%.2f"|format(record.amount) }} {{ record.currency }}</strong>
         </div>
       </div>

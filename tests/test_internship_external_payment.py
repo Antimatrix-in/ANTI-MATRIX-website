@@ -33,6 +33,7 @@ class InternshipExternalPaymentTestCase(unittest.TestCase):
             'EXTERNAL_PAYMENT_SECRET': 'SHARED_EXT_SECRET_TEST_123',
             'COMPLETION_FEE_1_MONTH': 1.0,
             'COMPLETION_FEE_3_MONTH': 1.0,
+            'COMPLETION_GST_PERCENT': 0.0,
             'APP_URL': 'https://antimatrix.co.in',
         })
         self.client = self.app.test_client()
@@ -327,3 +328,87 @@ class InternshipExternalPaymentTestCase(unittest.TestCase):
         self.assertIn(b'Pay ', page.data)
         self.assertNotIn(b'Cashfree Sandbox Mode Active', page.data)
         self.assertEqual(CashfreeService.get_config()['environment'], 'sandbox')
+
+    @patch('services.internship_payment_service.requests.post')
+    @patch('services.internship_payment_service.requests.get')
+    def test_07_production_gst_pricing_1m_and_3m(self, mock_get, mock_post):
+        self.app.config.update({
+            'INTERNSHIP_CASHFREE_ENV': 'production',
+            'INTERNSHIP_CASHFREE_APP_ID': '1234567890abcdef',
+            'INTERNSHIP_CASHFREE_SECRET_KEY': 'cfsk_ma_prod_live_secret_dummy',
+            'COMPLETION_FEE_1_MONTH': 199.00,
+            'COMPLETION_FEE_3_MONTH': 499.00,
+            'COMPLETION_GST_PERCENT': 18.00,
+        })
+        from services.internship_payment_service import InternshipPaymentService
+        p1 = InternshipPaymentService.get_authoritative_pricing(1)
+        p3 = InternshipPaymentService.get_authoritative_pricing(3)
+        self.assertEqual((p1['base_amount'], p1['gst_amount'], p1['total_amount'], p1['amount_paise']), (199.00, 35.82, 234.82, 23482))
+        self.assertEqual((p3['base_amount'], p3['gst_amount'], p3['total_amount'], p3['amount_paise']), (499.00, 89.82, 588.82, 58882))
+
+        exp = (datetime.now(timezone.utc) + timedelta(minutes=10)).replace(tzinfo=None).isoformat()
+
+        def handoff_resp(tok, ref, dur, amt):
+            m = MagicMock()
+            m.status_code = 200
+            m.content = b'{"success":true}'
+            m.json.return_value = {
+                'success': True, 'valid': True,
+                'handoff': {
+                    'handoff_token': tok, 'reference_id': ref,
+                    'student_id': 77, 'internship_id': 88 + dur,
+                    'student_name': 'Genuine Intern', 'student_email': 'genuine@example.com',
+                    'plan_title': f'{dur}-Month Track', 'duration_months': dur,
+                    'amount': amt, 'currency': 'INR', 'expires_at': exp,
+                }
+            }
+            return m
+
+        # Reject old Rs 1 handoff against Rs 234.82 production config
+        mock_get.return_value = handoff_resp('tok_stale_1', 'AM-HO-STALE-1', 1, 1.00)
+        stale_page = self.client.get('/payment/internship?token=tok_stale_1&ref=AM-HO-STALE-1')
+        self.assertEqual(stale_page.status_code, 400)
+
+        # Valid 1-Month Rs 234.82 checkout & Cashfree order
+        mock_get.return_value = handoff_resp('tok_prod_1m', 'AM-HO-PROD-1M', 1, 234.82)
+        page1 = self.client.get('/payment/internship?token=tok_prod_1m&ref=AM-HO-PROD-1M')
+        self.assertEqual(page1.status_code, 200)
+        self.assertIn(b'199.00', page1.data)
+        self.assertIn(b'35.82', page1.data)
+        self.assertIn(b'234.82', page1.data)
+
+        cf1 = MagicMock()
+        cf1.status_code = 200
+        cf1.content = b'{"order_id":"AM_INT_89_PROD","payment_session_id":"sess_prod_1m"}'
+        cf1.json.return_value = {'order_id': 'AM_INT_89_PROD', 'payment_session_id': 'sess_prod_1m', 'order_status': 'ACTIVE'}
+        ack1 = MagicMock(); ack1.status_code = 200; ack1.content = b'{"success":true}'
+        mock_post.side_effect = [cf1, ack1]
+
+        ord1 = self.client.post('/payment/internship/create-order', json={'token': 'tok_prod_1m', 'ref': 'AM-HO-PROD-1M', 'amount': 1.0})
+        self.assertEqual(ord1.status_code, 200)
+        self.assertEqual(ord1.get_json()['amount'], 234.82)
+        sent_cf1 = json.loads(mock_post.call_args_list[0].kwargs['data'])
+        self.assertEqual(sent_cf1['order_amount'], 234.82)
+        self.assertEqual(mock_post.call_args_list[0].args[0], 'https://api.cashfree.com/pg/orders')
+
+        # Valid 3-Month Rs 588.82 checkout & Cashfree order
+        mock_get.return_value = handoff_resp('tok_prod_3m', 'AM-HO-PROD-3M', 3, 588.82)
+        page3 = self.client.get('/payment/internship?token=tok_prod_3m&ref=AM-HO-PROD-3M')
+        self.assertEqual(page3.status_code, 200)
+        self.assertIn(b'Internship Completion Certificate &amp; Experience Letter', page3.data)
+        self.assertIn(b'499.00', page3.data)
+        self.assertIn(b'89.82', page3.data)
+        self.assertIn(b'588.82', page3.data)
+
+        cf3 = MagicMock()
+        cf3.status_code = 200
+        cf3.content = b'{"order_id":"AM_INT_91_PROD","payment_session_id":"sess_prod_3m"}'
+        cf3.json.return_value = {'order_id': 'AM_INT_91_PROD', 'payment_session_id': 'sess_prod_3m', 'order_status': 'ACTIVE'}
+        ack3 = MagicMock(); ack3.status_code = 200; ack3.content = b'{"success":true}'
+        mock_post.side_effect = [cf3, ack3]
+
+        ord3 = self.client.post('/payment/internship/create-order', json={'token': 'tok_prod_3m', 'ref': 'AM-HO-PROD-3M', 'amount': 499.0})
+        self.assertEqual(ord3.status_code, 200)
+        self.assertEqual(ord3.get_json()['amount'], 588.82)
+        sent_cf3 = json.loads(mock_post.call_args_list[2].kwargs['data'])
+        self.assertEqual(sent_cf3['order_amount'], 588.82)

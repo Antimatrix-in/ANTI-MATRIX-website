@@ -372,8 +372,9 @@ class Config:
     # Two-Application External Internship Completion Payment Architecture
     INTERNSHIP_PORTAL_URL = os.environ.get('INTERNSHIP_PORTAL_URL', 'https://intern.antimatrix.co.in').rstrip('/')
     EXTERNAL_PAYMENT_SECRET = os.environ.get('EXTERNAL_PAYMENT_SECRET', 'antimatrix-ext-pay-secret-2026-production-v1').strip()
-    COMPLETION_FEE_1_MONTH = float(os.environ.get('COMPLETION_FEE_1_MONTH', '1.0'))
-    COMPLETION_FEE_3_MONTH = float(os.environ.get('COMPLETION_FEE_3_MONTH', '1.0'))
+    COMPLETION_FEE_1_MONTH = float(os.environ.get('COMPLETION_FEE_1_MONTH', '199.00'))
+    COMPLETION_FEE_3_MONTH = float(os.environ.get('COMPLETION_FEE_3_MONTH', '499.00'))
+    COMPLETION_GST_PERCENT = float(os.environ.get('COMPLETION_GST_PERCENT', '18.00'))
     INTERNSHIP_CASHFREE_ENV = (
         os.environ.get('INTERNSHIP_CASHFREE_ENV', '').strip()
         or os.environ.get('CASHFREE_ENV', '').strip()
