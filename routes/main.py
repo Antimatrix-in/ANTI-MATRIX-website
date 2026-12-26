@@ -1366,9 +1366,13 @@ def cashfree_webhook():
     cfg = CashfreeService.get_config()
     is_test_env = (cfg['environment'] == 'test' or current_app.config.get('TESTING', False))
 
-    # Verify signature
+    # Verify signature (global Cashfree key, or isolated internship key strictly for AM_INT_ orders)
+    from services.internship_payment_service import InternshipPaymentService
     is_valid = CashfreeService.verify_webhook_signature(signature, timestamp, raw_body)
-    if not is_valid and not is_test_env:
+    is_intern_sig_valid = False
+    if not is_valid:
+        is_intern_sig_valid = InternshipPaymentService.verify_webhook_signature(signature, timestamp, raw_body)
+    if not is_valid and not is_intern_sig_valid and not is_test_env:
         return jsonify({'status': 'error', 'message': 'Invalid signature'}), 400
 
     try:
@@ -1380,10 +1384,14 @@ def cashfree_webhook():
         if not order_id:
             return jsonify({'status': 'ignored', 'message': 'No order_id in payload'}), 200
 
-        from services.internship_payment_service import InternshipPaymentService
         if InternshipPaymentService.handles_order(order_id):
+            if not is_valid and not is_intern_sig_valid and not is_test_env:
+                return jsonify({'status': 'error', 'message': 'Invalid signature'}), 401
             body_dict, status_code = InternshipPaymentService.process_webhook_payload(data, raw_body=raw_body)
             return jsonify(body_dict), status_code
+
+        if not is_valid and not is_test_env:
+            return jsonify({'status': 'error', 'message': 'Invalid signature'}), 400
 
         payment = Payment.query.filter_by(cashfree_order_id=order_id).first()
         if not payment:

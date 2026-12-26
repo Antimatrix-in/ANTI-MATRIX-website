@@ -10,6 +10,7 @@ from datetime import datetime, timezone
 
 import requests
 from flask import current_app
+from sqlalchemy import inspect, text
 
 from models import db, InternshipExternalPayment
 from services.cashfree_service import CashfreeService
@@ -27,16 +28,107 @@ class InternshipPaymentService:
     """
 
     DEFAULT_RETURN_URL = 'https://intern.antimatrix.co.in/documents'
+    SANDBOX_BASE_URL = 'https://sandbox.cashfree.com/pg'
+    PRODUCTION_BASE_URL = 'https://api.cashfree.com/pg'
 
     @classmethod
     def ensure_table(cls):
-        """Safely ensure internship_external_payments table exists without disturbing existing tables."""
+        """Safely ensure internship_external_payments table and additive columns exist."""
         global _TABLE_INITIALIZED
         try:
             InternshipExternalPayment.__table__.create(bind=db.engine, checkfirst=True)
+            insp = inspect(db.engine)
+            if 'internship_external_payments' in insp.get_table_names():
+                cols = {c['name'] for c in insp.get_columns('internship_external_payments')}
+                if 'cashfree_env' not in cols:
+                    with db.engine.connect() as conn:
+                        conn.execute(text("ALTER TABLE internship_external_payments ADD COLUMN cashfree_env VARCHAR(20) DEFAULT 'sandbox' NOT NULL"))
+                        conn.commit()
             _TABLE_INITIALIZED = True
         except Exception as e:
             logger.warning(f"Table ensure notice for internship_external_payments: {e}")
+
+    @classmethod
+    def get_cashfree_config(cls) -> dict:
+        """
+        Resolves Cashfree configuration strictly for the Internship Completion checkout flow.
+        Supports isolated INTERNSHIP_CASHFREE_* credentials so corporate application flows stay untouched.
+        """
+        base_cfg = CashfreeService.get_config()
+        raw_env = (current_app.config.get('INTERNSHIP_CASHFREE_ENV') or base_cfg.get('environment') or 'sandbox').strip().lower()
+        if raw_env == 'prod':
+            env = 'production'
+        elif raw_env == 'test':
+            env = 'test'
+        elif raw_env == 'production':
+            env = 'production'
+        else:
+            env = 'sandbox'
+
+        client_id = (current_app.config.get('INTERNSHIP_CASHFREE_APP_ID') or '').strip()
+        client_secret = (current_app.config.get('INTERNSHIP_CASHFREE_SECRET_KEY') or '').strip()
+        if not client_id:
+            client_id = (base_cfg.get('client_id') or '').strip()
+        if not client_secret:
+            client_secret = (base_cfg.get('client_secret') or '').strip()
+        api_version = (current_app.config.get('INTERNSHIP_CASHFREE_API_VERSION') or base_cfg.get('api_version') or '2025-01-01').strip()
+
+        base_url = cls.PRODUCTION_BASE_URL if env == 'production' else cls.SANDBOX_BASE_URL
+        return {
+            'environment': env,
+            'client_id': client_id,
+            'client_secret': client_secret,
+            'api_version': api_version,
+            'base_url': base_url,
+            'is_isolated': (
+                env != base_cfg.get('environment')
+                or client_id != base_cfg.get('client_id')
+                or client_secret != base_cfg.get('client_secret')
+            ),
+        }
+
+    @classmethod
+    def validate_cashfree_credentials(cls, cfg: dict):
+        env = cfg.get('environment', 'sandbox')
+        cid = (cfg.get('client_id') or '').strip()
+        csec = (cfg.get('client_secret') or '').strip()
+        if env == 'test':
+            return True, None
+        if not cid or not csec or cid.startswith('your_') or csec.startswith('your_'):
+            return False, f"Cashfree {env} credentials are not configured on antimatrix.co.in."
+        if env == 'production':
+            if cid.upper().startswith('TEST') or 'cfsk_ma_test' in csec.lower():
+                return False, (
+                    "Production Cashfree checkout cannot run with Sandbox credentials "
+                    "(detected TEST / cfsk_ma_test key). Please configure live production "
+                    "INTERNSHIP_CASHFREE_APP_ID and INTERNSHIP_CASHFREE_SECRET_KEY."
+                )
+        return True, None
+
+    @classmethod
+    def get_cashfree_headers(cls, cfg: dict) -> dict:
+        return {
+            'x-client-id': cfg['client_id'],
+            'x-client-secret': cfg['client_secret'],
+            'x-api-version': cfg['api_version'],
+            'Content-Type': 'application/json',
+        }
+
+    @classmethod
+    def verify_webhook_signature(cls, signature: str, timestamp: str, raw_body: bytes) -> bool:
+        if not signature or not timestamp:
+            return False
+        cfg = cls.get_cashfree_config()
+        client_secret = cfg.get('client_secret') or ''
+        if not client_secret:
+            return False
+        try:
+            message = timestamp.encode('utf-8') + raw_body
+            digest = hmac.new(client_secret.encode('utf-8'), message, hashlib.sha256).digest()
+            computed_sig = base64.b64encode(digest).decode('utf-8')
+            return hmac.compare_digest(computed_sig, signature)
+        except Exception:
+            return False
 
     @classmethod
     def handles_order(cls, order_id: str) -> bool:
@@ -129,15 +221,23 @@ class InternshipPaymentService:
         if not existing and token_clean:
             existing = InternshipExternalPayment.query.filter_by(handoff_token=token_clean).first()
 
+        cfg_now = cls.get_cashfree_config()
         if existing and existing.payment_status == 'paid':
-            if existing.portal_confirm_status != 'CONFIRMED':
-                cls.confirm_with_portal(existing)
-            return {
-                'success': True,
-                'already_paid': True,
-                'record': existing,
-                'redirect_url': cls.get_allowlisted_return_url(),
-            }
+            existing_env = (existing.cashfree_env or 'sandbox').lower()
+            if cfg_now['environment'] == 'production' and existing_env != 'production':
+                logger.warning(
+                    f"Ignoring prior non-production ({existing_env}) paid record {existing.reference_id} "
+                    "while production payment mode is active."
+                )
+            else:
+                if existing.portal_confirm_status != 'CONFIRMED':
+                    cls.confirm_with_portal(existing)
+                return {
+                    'success': True,
+                    'already_paid': True,
+                    'record': existing,
+                    'redirect_url': cls.get_allowlisted_return_url(),
+                }
 
         # Validate handoff with Internship Portal server-to-server API
         if token_clean:
@@ -248,7 +348,21 @@ class InternshipPaymentService:
         if not record:
             return {'success': False, 'error': 'Payment session not found.', 'status_code': 404}
 
+        cfg = cls.get_cashfree_config()
+        env = cfg['environment']
+        creds_ok, creds_err = cls.validate_cashfree_credentials(cfg)
+        if not creds_ok:
+            logger.error(f"Internship Cashfree credential validation failed: {creds_err}")
+            return {'success': False, 'error': creds_err, 'status_code': 503}
+
         if record.payment_status == 'paid':
+            rec_env = (record.cashfree_env or 'sandbox').lower()
+            if env == 'production' and rec_env != 'production':
+                return {
+                    'success': False,
+                    'error': 'Previous sandbox payment cannot fulfill a live production payment. Please start a fresh payment claim.',
+                    'status_code': 409,
+                }
             if record.portal_confirm_status != 'CONFIRMED':
                 cls.confirm_with_portal(record)
             return {
@@ -258,8 +372,13 @@ class InternshipPaymentService:
                 'redirect_url': cls.get_allowlisted_return_url(),
             }
 
-        # Reuse active pending order if not failed/cancelled (and check live Cashfree status first)
-        if record.cashfree_order_id and record.cashfree_payment_session_id and record.payment_status == 'pending':
+        # Reuse active pending order ONLY if created in the same Cashfree environment
+        if (
+            record.cashfree_order_id
+            and record.cashfree_payment_session_id
+            and record.payment_status == 'pending'
+            and (record.cashfree_env or 'sandbox').lower() == env
+        ):
             is_paid, cf_status, pay_info, _ = cls.verify_internship_order_payment(record)
             if is_paid:
                 cls._mark_paid_and_confirm(record, pay_info)
@@ -270,13 +389,12 @@ class InternshipPaymentService:
                     'redirect_url': cls.get_allowlisted_return_url(),
                 }
             if cf_status == 'PENDING':
-                cfg = CashfreeService.get_config()
                 return {
                     'success': True,
                     'order_id': record.cashfree_order_id,
                     'payment_session_id': record.cashfree_payment_session_id,
-                    'environment': 'production' if cfg['environment'] == 'production' else 'sandbox',
-                    'is_simulation': cfg['environment'] == 'test',
+                    'environment': 'production' if env == 'production' else 'sandbox',
+                    'is_simulation': env == 'test',
                     'amount': float(record.amount),
                     'currency': 'INR',
                 }
@@ -289,8 +407,6 @@ class InternshipPaymentService:
                 'status_code': 410,
             }
 
-        cfg = CashfreeService.get_config()
-        env = cfg['environment']
         expected_amount = cls.get_authoritative_fee(record.duration_months)
         record.amount = expected_amount
 
@@ -306,6 +422,7 @@ class InternshipPaymentService:
             now_naive = datetime.now(timezone.utc).replace(tzinfo=None)
             record.cashfree_order_id = order_id
             record.cashfree_payment_session_id = session_id
+            record.cashfree_env = env
             record.payment_status = 'pending'
             record.order_created_at = now_naive
             db.session.commit()
@@ -318,14 +435,6 @@ class InternshipPaymentService:
                 'is_simulation': True,
                 'amount': expected_amount,
                 'currency': 'INR',
-            }
-
-        if not cfg['client_id'] or not cfg['client_secret'] or cfg['client_id'].startswith('your_') or cfg['client_secret'].startswith('your_'):
-            logger.error(f"Cashfree {env.upper()} credentials not configured.")
-            return {
-                'success': False,
-                'error': f"Cashfree {env} credentials are not configured on antimatrix.co.in.",
-                'status_code': 500,
             }
 
         payload = {
@@ -349,7 +458,7 @@ class InternshipPaymentService:
         try:
             response = requests.post(
                 endpoint,
-                headers=CashfreeService.get_headers(),
+                headers=cls.get_cashfree_headers(cfg),
                 data=json.dumps(payload),
                 timeout=15,
             )
@@ -366,6 +475,7 @@ class InternshipPaymentService:
         now_naive = datetime.now(timezone.utc).replace(tzinfo=None)
         record.cashfree_order_id = data.get('order_id') or order_id
         record.cashfree_payment_session_id = data.get('payment_session_id')
+        record.cashfree_env = env
         record.payment_status = 'pending'
         record.order_created_at = now_naive
         record.gateway_response = json.dumps(data)
@@ -387,14 +497,14 @@ class InternshipPaymentService:
     def verify_internship_order_payment(cls, record: InternshipExternalPayment):
         """
         Independently queries Cashfree PG to verify payment status, INR currency, and exact amount.
+        Uses isolated INTERNSHIP_CASHFREE_* credentials when configured separately from global CASHFREE_*.
         Returns (is_paid, status_code_str, details_dict, error_message).
         """
-        cfg = CashfreeService.get_config()
+        cfg = cls.get_cashfree_config()
         order_id = record.cashfree_order_id
         expected_amount = float(record.amount)
 
         if cfg['environment'] == 'test':
-            # Automated test simulation checks Payment record or synthetic paid response
             return True, 'SUCCESS', {
                 'cf_payment_id': record.cf_payment_id or f"cf_sim_{order_id}",
                 'payment_status': 'SUCCESS',
@@ -402,15 +512,62 @@ class InternshipPaymentService:
                 'payment_currency': 'INR',
             }, None
 
-        is_paid, status_str, pay_info, err_msg = CashfreeService.verify_order_payment(
-            order_id,
-            expected_amount=expected_amount,
-        )
-        if is_paid and isinstance(pay_info, dict):
-            curr = str(pay_info.get('payment_currency') or pay_info.get('order_currency') or 'INR').upper()
-            if curr != 'INR':
-                return False, 'CURRENCY_MISMATCH', pay_info, f"Expected INR currency, received {curr}."
-        return is_paid, status_str, pay_info, err_msg
+        creds_ok, creds_err = cls.validate_cashfree_credentials(cfg)
+        if not creds_ok:
+            return False, 'CONFIG_ERROR', None, creds_err
+
+        if not cfg.get('is_isolated'):
+            is_paid, status_str, pay_info, err_msg = CashfreeService.verify_order_payment(
+                order_id,
+                expected_amount=expected_amount,
+            )
+            if is_paid and isinstance(pay_info, dict):
+                curr = str(pay_info.get('payment_currency') or pay_info.get('order_currency') or 'INR').upper()
+                if curr != 'INR':
+                    return False, 'CURRENCY_MISMATCH', pay_info, f"Expected INR currency, received {curr}."
+            return is_paid, status_str, pay_info, err_msg
+
+        headers = cls.get_cashfree_headers(cfg)
+        try:
+            resp = requests.get(f"{cfg['base_url']}/orders/{order_id}/payments", headers=headers, timeout=15)
+            payments_data = resp.json() if resp.content else []
+            if resp.status_code == 200 and isinstance(payments_data, list) and payments_data:
+                for pay in payments_data:
+                    p_status = str(pay.get('payment_status') or '').upper()
+                    if p_status == 'SUCCESS':
+                        paid_amt = float(pay.get('payment_amount', 0))
+                        curr = str(pay.get('payment_currency') or 'INR').upper()
+                        if curr != 'INR':
+                            return False, 'CURRENCY_MISMATCH', pay, f"Expected INR currency, received {curr}."
+                        if abs(paid_amt - expected_amount) > 0.01:
+                            return False, 'AMOUNT_MISMATCH', pay, f"Payment amount mismatch: expected ₹{expected_amount:.2f}, got ₹{paid_amt:.2f}"
+                        return True, 'SUCCESS', pay, None
+                    if p_status in ('FAILED', 'USER_DROPPED', 'CANCELLED'):
+                        return False, p_status, pay, None
+                    if p_status == 'PENDING':
+                        return False, 'PENDING', pay, None
+                latest = payments_data[-1]
+                return False, str(latest.get('payment_status') or 'FAILED').upper(), latest, None
+
+            ord_resp = requests.get(f"{cfg['base_url']}/orders/{order_id}", headers=headers, timeout=15)
+            ord_data = ord_resp.json() if ord_resp.content else {}
+            if ord_resp.status_code == 200 and isinstance(ord_data, dict):
+                ord_status = str(ord_data.get('order_status') or '').upper()
+                if ord_status == 'PAID':
+                    paid_amt = float(ord_data.get('order_amount', 0))
+                    curr = str(ord_data.get('order_currency') or 'INR').upper()
+                    if curr != 'INR':
+                        return False, 'CURRENCY_MISMATCH', ord_data, f"Expected INR currency, received {curr}."
+                    if abs(paid_amt - expected_amount) > 0.01:
+                        return False, 'AMOUNT_MISMATCH', ord_data, f"Order amount mismatch: expected ₹{expected_amount:.2f}, got ₹{paid_amt:.2f}"
+                    return True, 'SUCCESS', ord_data, None
+                if ord_status == 'ACTIVE':
+                    return False, 'PENDING', ord_data, None
+                if ord_status in ('EXPIRED', 'TERMINATED'):
+                    return False, 'FAILED', ord_data, None
+            return False, 'UNKNOWN', None, (ord_data.get('message') if isinstance(ord_data, dict) else None) or 'Unable to verify order with Cashfree'
+        except Exception as exc:
+            return False, 'UNKNOWN', None, f"Network error verifying Cashfree order: {type(exc).__name__}"
 
     @classmethod
     def confirm_with_portal(cls, record: InternshipExternalPayment) -> bool:
@@ -431,6 +588,7 @@ class InternshipPaymentService:
             'amount': float(record.amount),
             'currency': 'INR',
             'payment_status': 'SUCCESS',
+            'gateway_env': (record.cashfree_env or cls.get_cashfree_config()['environment']),
             'reconcile_existing_order': True,
             'order_created_at': (record.order_created_at or record.created_at or datetime.now(timezone.utc).replace(tzinfo=None)).isoformat(),
         }
@@ -574,7 +732,7 @@ class InternshipPaymentService:
                 return {'status': 'amount_mismatch', 'message': 'Payment amount mismatch'}, 400
 
             # Server-side double-check when non-test Cashfree credentials exist (falls back safely if webhook already authoritative)
-            cfg = CashfreeService.get_config()
+            cfg = cls.get_cashfree_config()
             if cfg['environment'] != 'test':
                 is_verified, ver_status, ver_info, _ = cls.verify_internship_order_payment(record)
                 if not is_verified and ver_status in ('AMOUNT_MISMATCH', 'CURRENCY_MISMATCH', 'FAILED'):

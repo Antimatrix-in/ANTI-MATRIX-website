@@ -31,6 +31,7 @@ class InternshipExternalPayment(db.Model):
     cashfree_order_id = db.Column(db.String(100), unique=True, nullable=True, index=True)
     cashfree_payment_session_id = db.Column(db.String(255), nullable=True)
     cf_payment_id = db.Column(db.String(150), nullable=True)
+    cashfree_env = db.Column(db.String(20), default='sandbox', nullable=False, index=True)
     payment_status = db.Column(db.String(30), default='pending', nullable=False, index=True)
     # payment_status values: pending, paid, failed, cancelled, user_dropped
 

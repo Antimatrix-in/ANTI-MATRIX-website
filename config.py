@@ -374,6 +374,27 @@ class Config:
     EXTERNAL_PAYMENT_SECRET = os.environ.get('EXTERNAL_PAYMENT_SECRET', 'antimatrix-ext-pay-secret-2026-production-v1').strip()
     COMPLETION_FEE_1_MONTH = float(os.environ.get('COMPLETION_FEE_1_MONTH', '1.0'))
     COMPLETION_FEE_3_MONTH = float(os.environ.get('COMPLETION_FEE_3_MONTH', '1.0'))
+    INTERNSHIP_CASHFREE_ENV = (
+        os.environ.get('INTERNSHIP_CASHFREE_ENV', '').strip()
+        or os.environ.get('CASHFREE_ENV', '').strip()
+        or os.environ.get('CASHFREE_ENVIRONMENT', '').strip()
+        or 'sandbox'
+    ).lower()
+    INTERNSHIP_CASHFREE_APP_ID = (
+        os.environ.get('INTERNSHIP_CASHFREE_APP_ID', '').strip()
+        or os.environ.get('CASHFREE_APP_ID', '').strip()
+        or os.environ.get('CASHFREE_CLIENT_ID', '').strip()
+    )
+    INTERNSHIP_CASHFREE_SECRET_KEY = (
+        os.environ.get('INTERNSHIP_CASHFREE_SECRET_KEY', '').strip()
+        or os.environ.get('CASHFREE_SECRET_KEY', '').strip()
+        or os.environ.get('CASHFREE_CLIENT_SECRET', '').strip()
+    )
+    INTERNSHIP_CASHFREE_API_VERSION = (
+        os.environ.get('INTERNSHIP_CASHFREE_API_VERSION', '').strip()
+        or os.environ.get('CASHFREE_API_VERSION', '').strip()
+        or '2025-01-01'
+    )
     INTERNSHIP_RETURN_ALLOWLIST = [
         'https://intern.antimatrix.co.in/documents',
         'https://intern.antimatrix.co.in/payment/return',

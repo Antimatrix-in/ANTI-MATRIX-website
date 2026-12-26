@@ -26,6 +26,9 @@ class InternshipExternalPaymentTestCase(unittest.TestCase):
             'CASHFREE_ENVIRONMENT': 'sandbox',
             'CASHFREE_APP_ID': 'TEST_CF_APP_ID',
             'CASHFREE_SECRET_KEY': 'TEST_CF_SECRET_KEY',
+            'INTERNSHIP_CASHFREE_ENV': 'sandbox',
+            'INTERNSHIP_CASHFREE_APP_ID': 'TEST_CF_APP_ID',
+            'INTERNSHIP_CASHFREE_SECRET_KEY': 'TEST_CF_SECRET_KEY',
             'INTERNSHIP_PORTAL_URL': 'https://intern.antimatrix.co.in',
             'EXTERNAL_PAYMENT_SECRET': 'SHARED_EXT_SECRET_TEST_123',
             'COMPLETION_FEE_1_MONTH': 1.0,
@@ -290,3 +293,37 @@ class InternshipExternalPaymentTestCase(unittest.TestCase):
         })
         self.assertEqual(dup.status_code, 200)
         self.assertEqual(dup.get_json()['status'], 'already_processed')
+
+    @patch('services.internship_payment_service.requests.get')
+    def test_06_production_mode_rejects_sandbox_keys_and_ignores_sandbox_paid(self, mock_get):
+        mock_get.return_value = self._valid_handoff_response(token='tok_prod_chk', ref='AM-HO-PROD-CHK')
+
+        # 1. Production mode with TEST / cfsk_ma_test keys must fail closed (503)
+        self.app.config.update({
+            'INTERNSHIP_CASHFREE_ENV': 'production',
+            'INTERNSHIP_CASHFREE_APP_ID': 'TEST11215325',
+            'INTERNSHIP_CASHFREE_SECRET_KEY': 'cfsk_ma_test_dummy_key',
+        })
+        bad_page = self.client.get('/payment/internship?token=tok_prod_chk&ref=AM-HO-PROD-CHK')
+        self.assertEqual(bad_page.status_code, 503)
+        self.assertIn(b'Production Cashfree checkout cannot run with Sandbox credentials', bad_page.data)
+
+        # 2. Configure valid production keys while keeping global corporate CASHFREE_ENV=sandbox untouched
+        self.app.config.update({
+            'INTERNSHIP_CASHFREE_ENV': 'production',
+            'INTERNSHIP_CASHFREE_APP_ID': '1234567890abcdef',
+            'INTERNSHIP_CASHFREE_SECRET_KEY': 'cfsk_ma_prod_live_secret_dummy',
+        })
+        # Prior sandbox paid record MUST NOT count as already paid in production
+        sandbox_paid = InternshipExternalPayment.query.filter_by(reference_id='AM-HO-PROD-CHK').first()
+        sandbox_paid.cashfree_order_id = 'AM_INT_SBX_OLD'
+        sandbox_paid.cashfree_env = 'sandbox'
+        sandbox_paid.payment_status = 'paid'
+        sandbox_paid.portal_confirm_status = 'CONFIRMED'
+        db.session.commit()
+
+        page = self.client.get('/payment/internship?token=tok_prod_chk&ref=AM-HO-PROD-CHK')
+        self.assertEqual(page.status_code, 200)
+        self.assertIn(b'Pay ', page.data)
+        self.assertNotIn(b'Cashfree Sandbox Mode Active', page.data)
+        self.assertEqual(CashfreeService.get_config()['environment'], 'sandbox')

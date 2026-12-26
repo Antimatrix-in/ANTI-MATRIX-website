@@ -44,7 +44,20 @@ def internship_payment_checkout():
             allow_reconcile=True,
         )
 
-    cfg = CashfreeService.get_config()
+    cfg = InternshipPaymentService.get_cashfree_config()
+    creds_ok, creds_err = InternshipPaymentService.validate_cashfree_credentials(cfg)
+    if not creds_ok:
+        return render_template(
+            'pages/internship_payment_result.html',
+            outcome='error',
+            title='Production Gateway Configuration Required',
+            message=creds_err,
+            record=record,
+            portal_documents_url=InternshipPaymentService.get_allowlisted_return_url(),
+            allow_retry_pay=False,
+            allow_reconcile=False,
+        ), 503
+
     return render_template(
         'pages/internship_payment_checkout.html',
         record=record,
@@ -159,10 +172,10 @@ def internship_cashfree_webhook():
     timestamp = request.headers.get('x-webhook-timestamp', '')
     raw_body = request.get_data()
 
-    cfg = CashfreeService.get_config()
+    cfg = InternshipPaymentService.get_cashfree_config()
     is_test_env = (cfg['environment'] == 'test' or current_app.config.get('TESTING', False))
 
-    is_valid = CashfreeService.verify_webhook_signature(signature, timestamp, raw_body)
+    is_valid = InternshipPaymentService.verify_webhook_signature(signature, timestamp, raw_body)
     if not is_valid and not (is_test_env and not signature):
         return jsonify({'status': 'error', 'message': 'Invalid webhook signature'}), 401
 
